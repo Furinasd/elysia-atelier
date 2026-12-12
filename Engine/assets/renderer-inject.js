@@ -681,8 +681,14 @@
     window.addEventListener("focus", onFocus, { passive: true });
     window.addEventListener("blur", onLayoutChange, { passive: true });
     document.addEventListener("visibilitychange", onLayoutChange, { passive: true });
-    // Capture nested scrollers once inertia settles. Publishing reads layout.
-    document.addEventListener("scrollend", onLayoutChange, { capture: true, passive: true });
+    // A wheel burst or stepwise scroll can fire scrollend every frame.
+    // Defer just the layout scan. Focus and visibility changes stay immediate.
+    let scrollTimer;
+    const onScrollEnd = () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(onLayoutChange, 140);
+    };
+    document.addEventListener("scrollend", onScrollEnd, { capture: true, passive: true });
     // The main theme observer intentionally disconnects in background mode.
     // Keep only this low-frequency invisible-bridge heartbeat so the overlay
     // retains authoritative power/performance and safe-rectangle state.
@@ -701,7 +707,8 @@
         window.removeEventListener("focus", onFocus);
         window.removeEventListener("blur", onLayoutChange);
         document.removeEventListener("visibilitychange", onLayoutChange);
-        document.removeEventListener("scrollend", onLayoutChange, { capture: true });
+        document.removeEventListener("scrollend", onScrollEnd, { capture: true });
+        clearTimeout(scrollTimer);
         clearInterval(heartbeat);
         channel.close();
       },
