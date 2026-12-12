@@ -1,0 +1,15 @@
+.DS_Store
+Build/
+outputs/
+*.log
+.env*
+*.p12
+*.pem
+*.key
+*.mobileprovision
+*.mp3
+voices-v1/
+Engine/assets/elysia-v5/*.wav
+!Engine/assets/elysia-v5/hello.wav
+!Engine/assets/elysia-v5/done.wav
+!Engine/assets/elysia-v5/mark.wav
