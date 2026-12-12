@@ -330,9 +330,12 @@
         bottom: window.screenY + box.bottom,
       };
     };
-    const collectAvoidRects = () => {
+    const collectAvoidRects = (editor) => {
+      // Inactive threads can keep a hidden composer ahead of the visible one.
+      const composer = editor?.closest(COMPOSER_SURFACE_SELECTOR) ??
+        [...document.querySelectorAll(COMPOSER_SURFACE_SELECTOR)].find(visible);
       const entries = [
-        [document.querySelector(COMPOSER_SURFACE_SELECTOR), "composer"],
+        [composer, "composer"],
         [document.querySelector(
           '[role="group"][aria-label="Composer mode"], [role="group"][aria-label="撰写器模式"]'
         ), "mode"],
@@ -415,7 +418,7 @@
           shell: shellToggle?.getAttribute("aria-pressed") || "false",
           rightPanel: rightPanelToggle?.getAttribute("aria-pressed") || "false",
         },
-        avoidRects: collectAvoidRects(),
+        avoidRects: collectAvoidRects(editor),
         updatedAt: Date.now(),
       };
       const signature = JSON.stringify(payload, (key, value) => key === "updatedAt" ? 0 : value);
