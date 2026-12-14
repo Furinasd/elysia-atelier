@@ -4,7 +4,7 @@ import { watch } from "node:fs";
 import { execFileSync } from "node:child_process";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
-import { bindOptions, readSettings, receiveOptions } from "./elysia-settings.mjs";
+import { additionalArt, bindOptions, loadVoices, nightPictures, readSettings, receiveOptions } from "./elysia-settings.mjs";
 import { BrowserPipe } from "./cdp-pipe.mjs";
 import { delay, readData, json, save, request, stateFile, requestFile, stateRoot, themeDir } from "./session-control.mjs";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 // Keep the injected runtime version aligned with the workshop bundle.
-const SKIN_VERSION = "5.1.0";
+const SKIN_VERSION = "5.2.5";
 let browser;
 const MAX_ART_BYTES = 16 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 128 * 1024 * 1024;
@@ -317,32 +317,33 @@ async function loadTheme(themeDir) {
 
 // Read executable renderer resources once, before the owner acquires its pipe.
 let program;
-async function elysiaPack(theme, artDataUrl) {
+async function readPortrait(key) {
+  if (!additionalArt.has(key)) throw new Error("Unsupported portrait");
+  const bytes = await readData(path.join(root,"assets","theme-art","elysia-v5-" + key + ".png"), MAX_ART_BYTES);
+  return "data:image/png;base64," + bytes.toString("base64");
+}
+async function elysiaPack(theme) {
   if (theme.id !== "elysia-origin") return null;
-  const assets = { back: artDataUrl };
-  const media = {letter:"image/png", nocturne:"image/png", billet:"image/png", seal:"image/png",
-    hello:"audio/wav", mark:"audio/wav", done:"audio/wav", pinyon:"font/ttf"};
+  const prefs = await readSettings(theme.effects.reduceMotion);
+  const assets = {};
+  // The base painting already travels with the theme. Add only the selected
+  // plate and its variant for clients following the system appearance.
+  const day = prefs.pic;
+  const night = nightPictures[day] || day;
+  const artwork = prefs.mode === "auto" ? new Set([day, night]) : [prefs.mode === "night" ? night : day];
+  for (const id of artwork) if (id !== "back") assets[id] = await readPortrait(id);
+  const media = {seal:"image/png",
+    hello:"audio/wav", mark:"audio/wav", done:"audio/wav",
+    paper:"audio/wav", close:"audio/wav", wax:"audio/wav", star:"audio/wav", pinyon:"font/ttf"};
   await Promise.all(Object.entries(media).map(async ([key,type]) => {
     const filename = type === "image/png" ? "theme-art/elysia-v5-" + key + ".png" :
       "elysia-v5/" + key + (type === "audio/mpeg" ? ".mp3" : type === "font/ttf" ? ".ttf" : ".wav");
     const bytes = await readData(path.join(root,"assets",filename), MAX_ART_BYTES);
     assets[key] = "data:" + type + ";base64," + bytes.toString("base64");
   }));
-  // Original recordings are a separate opt-in local pack. A fresh install
-  // works offline without it. Reject partial or oversized packs.
-  const voiceRoot = path.join(stateRoot, "voices-v1");
-  const directory = await fs.lstat(voiceRoot).catch(error => {
-    if (error.code !== "ENOENT") throw error;
-  });
-  if (directory) {
-    if (!directory.isDirectory()) throw new Error("Invalid voice directory");
-    for (const name of ["welcome", "short", "finish", "ok"]) {
-      const mp3 = name === "welcome";
-      const bytes = await readData(path.join(voiceRoot, name + (mp3 ? ".mp3" : ".wav")), 2 * 1024 * 1024);
-      assets[name] = "data:audio/" + (mp3 ? "mpeg" : "wav") + ";base64," + bytes.toString("base64");
-    }
-  }
-  return {assets, prefs:await readSettings(theme.effects.reduceMotion)};
+  const audio = JSON.parse(await readData(path.join(root, "assets", "elysia-audio.json"), 4096));
+  await loadVoices(stateRoot, assets, audio);
+  return {assets, prefs, audio};
 }
 async function loadPayload(themeDir) {
   program ??= Promise.all([
@@ -424,8 +425,7 @@ async function loadPayload(themeDir) {
     "__DREAM_PET_COMPOSITION_CSS_JSON__",
     JSON.stringify(extractPetCompositionCss(css)),
   ).replace("__DREAM_PET_ELYSIA_V3__", JSON.stringify(theme.id === "elysia-origin"));
-  const pack = await elysiaPack(theme, artDataUrl);
-  if (pack) delete pack.assets.back; // use the existing art object URL
+  const pack = await elysiaPack(theme);
   const payload = template
     .replace("/* ELYSIA_MODULES */", () => pack ? companion + "\n" + desk : "")
     .replace("__ELY_PACK_JSON__", () => JSON.stringify(pack))
@@ -1989,6 +1989,7 @@ function inspectWorkshopSurface() {
       ellipsized: Array.from(navigation.querySelectorAll("[data-thread-title][data-marquee-text] > span"))
         .filter(node => visible(node) && node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === "ellipsis").length,
     } : null,
+    plate: enumValue(first("main[data-elysia-surface] > .ely-portrait")?.dataset.art, ["back","letter","morning","reading","heart","moon","cat","billet","nocturne"]),
     artwork: surface ? getComputedStyle(first("main[data-elysia-surface] > .ely-portrait") || surface).backgroundImage.includes("url(") : null,
     bookmarks: Array.from(document.querySelectorAll("[data-elysia-bookmarks]")).filter(visible).length,
     greetings: Array.from(document.querySelectorAll("[data-elysia-greeting], .ely-greeting")).filter(visible).length,
@@ -2142,6 +2143,11 @@ export async function runWorkshop(openBrowser) {
                 lastStudioOpen = Date.now();
                 execFileSync("/usr/bin/open", [studio], { timeout: 5000 });
               }
+            } else if (typeof change === "string" && change.startsWith("art:")) {
+              const key = change.slice(4);
+              const source = await readPortrait(key);
+              await session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.desk?.supply(" +
+                JSON.stringify(key) + "," + JSON.stringify(source) + ")");
             } else if (change === "resume") {
               await install(session, role);
             } else if (change) {

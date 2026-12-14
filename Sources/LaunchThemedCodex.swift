@@ -33,7 +33,8 @@ struct LaunchThemedCodex {
             }
         }
         let launch = NSWorkspace.OpenConfiguration()
-        launch.activates = false
+        // Show the short opening on a cold start. A warm launch stays in Codex.
+        launch.activates = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").isEmpty
         let action = URL(string: "elysia-atelier://open-saved-theme")!
         NSWorkspace.shared.open([action], withApplicationAt: studio, configuration: launch) { _, error in
             DispatchQueue.main.async {

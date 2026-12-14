@@ -46,6 +46,8 @@ struct ElysiaOptions: Codable, Equatable {
     var day = "wine"
     var mode = "auto"
     var pic = "back"
+    var homePic: String? = "auto"
+    var dotPic: String? = "auto"
     var motion = 1
     var voice = false
     var style = 0
@@ -56,12 +58,24 @@ struct ElysiaOptions: Codable, Equatable {
     var petals = true
     var reward = true
     var stamp = true
+    var greetClip: String? = "auto"
+    var finishClip: String? = "auto"
 
     static func read(from url: URL) throws -> Self {
-        let value = try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+        try decode(Data(contentsOf: url))
+    }
+
+    static func decode(_ data: Data) throws -> Self {
+        var value = try JSONDecoder().decode(Self.self, from: data)
+        value.homePic = value.homePic ?? "auto"
+        value.dotPic = value.dotPic ?? "auto"
+        value.greetClip = value.greetClip ?? "auto"
+        value.finishClip = value.finishClip ?? "auto"
         guard ["wine", "blush"].contains(value.day),
               ["auto", "day", "night"].contains(value.mode),
-              ["back", "letter"].contains(value.pic),
+              AlbumPreferences.pictures.contains(value.pic),
+              [value.homePic, value.dotPic].allSatisfy({ $0 == "auto" || AlbumPreferences.pictures.contains($0 ?? "") }),
+              [value.greetClip, value.finishClip].allSatisfy({ $0 == "auto" || VoicePack.ids.contains($0 ?? "") }),
               (0...3).contains(value.motion), (0...1).contains(value.style),
               (0...1).contains(value.volume) else { throw CocoaError(.fileReadCorruptFile) }
         return value
@@ -78,6 +92,8 @@ struct ElysiaOptions: Codable, Equatable {
         merge(\.day, in: &self)
         merge(\.mode, in: &self)
         merge(\.pic, in: &self)
+        merge(\.homePic, in: &self)
+        merge(\.dotPic, in: &self)
         merge(\.motion, in: &self)
         merge(\.voice, in: &self)
         merge(\.style, in: &self)
@@ -88,6 +104,8 @@ struct ElysiaOptions: Codable, Equatable {
         merge(\.petals, in: &self)
         merge(\.reward, in: &self)
         merge(\.stamp, in: &self)
+        merge(\.greetClip, in: &self)
+        merge(\.finishClip, in: &self)
     }
 }
 
@@ -100,7 +118,7 @@ enum StudioEntry {
         }
         do {
             try ThemeModel().prepareElysiaV5()
-            print("已准备花笺 5.1 的本地配置与素材。")
+            print("已准备花笺 5.2 的本地配置与素材。")
         } catch {
             FileHandle.standardError.write(Data("无法准备主题：\(error.localizedDescription)\n".utf8))
             exit(EXIT_FAILURE)
@@ -112,19 +130,24 @@ struct ElysiaAtelierApp: App {
     @StateObject private var model = ThemeModel()
 
     var body: some Scene {
-        WindowGroup("花笺") {
-            ContentView()
+        Window("花笺", id: "atelier") {
+            AtelierRoot()
                 .environmentObject(model)
                 .onOpenURL { url in
                     if url.absoluteString == "elysia-atelier://open-saved-theme" {
-                        model.launchSavedTheme()
+                        model.requestSavedLaunch()
                     }
                 }
                 .frame(minWidth: 820, minHeight: 620)
         }
-        .defaultSize(width: 964, height: 704)
+        .defaultSize(width: 1152, height: 762)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .appSettings) {
+                Button(model.showAdvanced ? "回到一日花笺" : "工坊设置") {
+                    model.showAdvanced.toggle()
+                }.keyboardShortcut(",", modifiers: .command)
+            }
             CommandGroup(replacing: .appInfo) {
                 Button("关于 花笺") { model.showAbout() }
             }
@@ -135,9 +158,23 @@ struct ElysiaAtelierApp: App {
 @MainActor
 final class ThemeModel: ObservableObject {
     @Published var options = ElysiaOptions()
+    @Published var album = AlbumPreferences()
+    @Published var showAdvanced = false
+    private var opened = false
+    private var requestedLaunch = false
+    private var loadError: String?
+    private var albumURL: URL { supportURL.appendingPathComponent("album.json") }
     private var lastOptions = ElysiaOptions()
     private var optionsURL: URL { supportURL.appendingPathComponent("elysia5.json") }
-    private var sample: AVAudioPlayer?
+    private struct VoiceProfile: Decodable {
+        let gain: [String: Float]
+        let studioCaptions: [String: String]
+        let greeting, finish, briefGreeting, briefFinish: [String]
+    }
+    private var voiceProfile: VoiceProfile?
+    private var previewPositions: [KeyPath<VoiceProfile, [String]>: Int] = [:]
+    private var sample: (player: AVAudioPlayer, gain: Float)?
+    private var cue: AVAudioPlayer?
     var isElysia: Bool { selectedPresetID == "elysia-origin" }
     @Published var opacity = 0.88
     @Published var brightness = 0.98
@@ -162,7 +199,10 @@ final class ThemeModel: ObservableObject {
     @Published var isBusy = false
     private let fm = FileManager.default
     @Published private(set) var hasVoicePack = false
-    private var voiceURL: URL { supportURL.appendingPathComponent(VoicePack.folder) }
+    @Published private(set) var studioCaptions: [String: String]?
+    private var voiceURL: URL {
+        supportURL.appendingPathComponent(studioCaptions == nil ? VoicePack.legacyFolder : VoicePack.folder)
+    }
     private let supportURL: URL
     private var themeURL: URL { supportURL.appendingPathComponent("theme", isDirectory: true) }
     private var presetURL: URL { supportURL.appendingPathComponent("presets", isDirectory: true) }
@@ -172,7 +212,10 @@ final class ThemeModel: ObservableObject {
     init(supportURL: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/ElysiaAtelier", isDirectory: true)) {
         self.supportURL = supportURL
-        hasVoicePack = VoicePack.files.allSatisfy { fm.fileExists(atPath: voiceURL.appendingPathComponent($0).path) }
+        if VoicePack.available(in: supportURL, legacy: false) {
+            studioCaptions = loadVoiceProfile()?.studioCaptions
+        }
+        hasVoicePack = studioCaptions != nil || VoicePack.available(in: supportURL, legacy: true)
         let positionFile = themeURL.appendingPathComponent("task-portrait.json")
         if let data = try? Data(contentsOf: positionFile),
            let position = try? JSONDecoder().decode(Int.self, from: data),
@@ -184,6 +227,10 @@ final class ThemeModel: ObservableObject {
            let saved = try? JSONDecoder().decode(Set<Int>.self, from: data) {
             starImprints = saved.filter { Self.imprintWords.indices.contains($0) }
         }
+        if fm.fileExists(atPath: albumURL.path) {
+            do { album = try AlbumPreferences.decode(Data(contentsOf: albumURL)) }
+            catch { loadError = "画集偏好文件异常，已保留原文件并停下自动启动。" }
+        }
         loadSavedSettings()
         if !presets.contains(where: { $0.id == selectedPresetID }) { selectedPresetID = "elysia-origin" }
         if reduceMotion { options.motion = 0 }
@@ -191,6 +238,38 @@ final class ThemeModel: ObservableObject {
         refreshOptions()
         prepareSelectedPresetDeployment()
         showEngineMigrationIfNeeded()
+        if let loadError { status = loadError }
+    }
+
+    func saveAlbum(_ newValue: AlbumPreferences) throws {
+        if fm.fileExists(atPath: albumURL.path) {
+            _ = try AlbumPreferences.decode(Data(contentsOf: albumURL))
+        }
+        try fm.createDirectory(at: supportURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try JSONEncoder().encode(newValue).write(to: albumURL, options: .atomic)
+        album = newValue
+        if album.muted { stopSound() }
+    }
+
+    private var hasClient: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").isEmpty
+    }
+
+    func requestSavedLaunch() {
+        if opened { launchSavedTheme() }
+        else { requestedLaunch = true }
+    }
+
+    func albumOpened() {
+        guard !opened else { return }
+        opened = true
+        guard loadError == nil else { return }
+        // Opening the workshop from an existing session is for editing.
+        let explicit = requestedLaunch
+        requestedLaunch = false
+        if explicit || (album.autoLaunch && !hasClient) {
+            launchSavedTheme()
+        }
     }
 
     private func syncOptions() throws {
@@ -203,7 +282,10 @@ final class ThemeModel: ObservableObject {
 
     func refreshOptions() {
         do { try syncOptions() }
-        catch { status = "无法读取 elysia5.json，已保留原文件。\(error.localizedDescription)" }
+        catch {
+            status = "无法读取 elysia5.json，已保留原文件。\(error.localizedDescription)"
+            loadError = status
+        }
     }
 
     func fetchVoices() {
@@ -213,7 +295,10 @@ final class ThemeModel: ObservableObject {
         Task {
             defer { isBusy = false }
             do {
+                guard let profile = loadVoiceProfile() else { return }
                 try await VoicePack.install(in: supportURL)
+                stopSound()
+                studioCaptions = profile.studioCaptions
                 hasVoicePack = true
                 status = "中文原声已就绪。点击「应用主题」载入客户端。"
             } catch {
@@ -222,27 +307,73 @@ final class ThemeModel: ObservableObject {
         }
     }
 
-    func previewSound(_ filename: String) {
-        stopSound()
+    private func loadVoiceProfile() -> VoiceProfile? {
+        if let voiceProfile { return voiceProfile }
         do {
-            let base = VoicePack.files.contains(filename) ? voiceURL : engineURL.appendingPathComponent("assets/elysia-v5")
-            let url = base.appendingPathComponent(filename)
-            let player = try AVAudioPlayer(contentsOf: url)
-            player.volume = Float(options.volume)
-            guard player.play() else {
-                status = "无法播放 \(filename)，请检查音频输出。"
-                return
-            }
-            sample = player
+            let url = engineURL.appendingPathComponent("assets/elysia-audio.json")
+            let profile = try JSONDecoder().decode(VoiceProfile.self, from: Data(contentsOf: url))
+            let lists = [profile.greeting, profile.finish, profile.briefGreeting, profile.briefFinish]
+            guard Set(profile.gain.keys) == VoicePack.ids,
+                  VoicePack.ids.isSuperset(of: profile.studioCaptions.keys),
+                  profile.gain.values.allSatisfy({ $0 > 0 && $0 <= 1 }),
+                  lists.allSatisfy({ !$0.isEmpty && VoicePack.ids.isSuperset(of: $0) })
+            else { throw CocoaError(.fileReadCorruptFile) }
+            voiceProfile = profile
+            return profile
         } catch {
-            status = "无法试听 \(filename)：\(error.localizedDescription)"
+            status = "无法读取原声校准表 elysia-audio.json。\(error.localizedDescription)"
+            return nil
         }
     }
 
-    func setPreviewVolume() { sample?.volume = Float(options.volume) }
+    func previewAutomaticVoice(greeting: Bool) {
+        guard let profile = loadVoiceProfile() else { return }
+        let list: KeyPath<VoiceProfile, [String]>
+        if options.style == 1 { list = greeting ? \.briefGreeting : \.briefFinish }
+        else { list = greeting ? \.greeting : \.finish }
+        let clips = profile[keyPath: list]
+        let position = previewPositions[list, default: 0]
+        if previewSound(VoicePack.filename(clips[position])) {
+            previewPositions[list] = (position + 1) % clips.count
+        }
+    }
+
+    @discardableResult
+    func previewSound(_ filename: String) -> Bool {
+        let isVoice = VoicePack.files.contains(filename)
+        stopSound()
+        do {
+            let base = isVoice ? voiceURL : engineURL.appendingPathComponent("assets/elysia-v5")
+            let legacy = isVoice && studioCaptions == nil
+            let url = base.appendingPathComponent(legacy ? VoicePack.legacyName(filename) : filename)
+            var gain: Float = 1
+            if legacy {
+                guard let value = loadVoiceProfile()?.gain[url.deletingPathExtension().lastPathComponent] else { return false }
+                gain = value
+            }
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.volume = Float(options.volume) * gain
+            guard player.play() else {
+                status = "无法播放 \(filename)，请检查音频输出。"
+                return false
+            }
+            if isVoice { sample = (player, gain) } else { cue = player }
+            return true
+        } catch {
+            status = "无法试听 \(filename)：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func setPreviewVolume() {
+        if let sample { sample.player.volume = Float(options.volume) * sample.gain }
+        cue?.volume = Float(options.volume)
+    }
     func stopSound() {
-        sample?.stop()
+        sample?.player.stop()
         sample = nil
+        cue?.stop()
+        cue = nil
     }
 
     static let imprintWords = [
@@ -395,8 +526,15 @@ final class ThemeModel: ObservableObject {
     }
 
     func launchSavedTheme() {
+        guard !isBusy else { return }
         do {
-            if !fm.fileExists(atPath: themeURL.appendingPathComponent("theme.json").path) {
+            if let loadError { status = loadError; return }
+            // Keep unapplied edits in the studio. Warm launches read the committed snapshot.
+            if isElysia { try syncOptions() }
+            if album.byTime && isElysia && !hasClient {
+                options.pic = AlbumPreferences.picture(at: Date())
+                try writeTheme()
+            } else if !fm.fileExists(atPath: themeURL.appendingPathComponent("theme.json").path) {
                 try writeTheme()
             }
         } catch {
@@ -417,13 +555,22 @@ final class ThemeModel: ObservableObject {
     func applyTheme() {
         guard !isBusy else { return }
         stopSound()
+        let completed: @MainActor () -> Void = {
+            if self.selectedPresetID == "elysia-origin", self.easterEggs {
+                self.savedComposition = UUID()
+            }
+        }
+        // The older engine cannot read the new artwork IDs. Keep its settings
+        // intact until the owner of the live window agrees to switch versions.
+        if hasClient && !currentEngine {
+            isBusy = true
+            confirmRestart(onSuccess: completed, saveDraft: true)
+            return
+        }
         do {
             try writeTheme()
-            run(script: "start-private-theme.sh", arguments: ["--prompt-restart"], running: "正在应用主题…") {
-                if self.selectedPresetID == "elysia-origin", self.easterEggs {
-                    self.savedComposition = UUID()
-                }
-            }
+            run(script: "start-private-theme.sh", arguments: ["--prompt-restart"],
+                running: "正在应用主题…", onSuccess: completed)
         } catch {
             status = "无法保存主题：\(error.localizedDescription)"
         }
@@ -444,17 +591,22 @@ final class ThemeModel: ObservableObject {
         run(script: "pause-private-theme.sh", arguments: [], running: "正在暂停主题…")
     }
 
-    private func showEngineMigrationIfNeeded() {
+    private var currentEngine: Bool {
         let stateURL = supportURL.appendingPathComponent("state.json")
         guard let data = try? Data(contentsOf: stateURL),
               let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let runningVersion = state["skinVersion"] as? String,
               let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-              runningVersion != currentVersion,
-              ((state["injectorPid"] as? NSNumber)?.intValue ?? 0) > 0 else { return }
-        status = state["transport"] as? String == "pipe"
-            ? "工坊已升级。点「应用主题」并确认重启，即可载入新版样式。"
-            : "检测到上一版主题。点「应用主题」可重启客户端，切换到私有连接。"
+              let pid = state["codexPid"] as? Int32,
+              NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.openai.codex"
+        else { return false }
+        return runningVersion == currentVersion && state["transport"] as? String == "pipe"
+    }
+
+    private func showEngineMigrationIfNeeded() {
+        if hasClient && !currentEngine {
+            status = "已保留当前会话。点「应用并打开 Codex」确认重启后生效。"
+        }
     }
 
     func resetVisualSettings() {
@@ -482,8 +634,12 @@ final class ThemeModel: ObservableObject {
 
     private func loadSavedSettings() {
         let url = supportURL.appendingPathComponent("preferences.json")
+        guard fm.fileExists(atPath: url.path) else { return }
         guard let data = try? Data(contentsOf: url),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            loadError = "工坊偏好文件异常，已保留原文件并停下自动启动。"
+            return
+        }
         readingPaper = min(1, max(0, object["readingPaper"] as? Double ?? readingPaper))
         reduceTransparency = object["reduceTransparency"] as? Bool ?? reduceTransparency
         reduceMotion = object["reduceMotion"] as? Bool ?? reduceMotion
@@ -619,7 +775,7 @@ final class ThemeModel: ObservableObject {
         try preferenceData.write(to: supportURL.appendingPathComponent("preferences.json"), options: .atomic)
     }
 
-    private func confirmRestart(onSuccess: (@MainActor () -> Void)?) {
+    private func confirmRestart(onSuccess: (@MainActor () -> Void)?, saveDraft: Bool = false) {
         let alert = NSAlert()
         alert.messageText = "重启 Codex 并应用主题？"
         alert.informativeText = "请先保存工作。重启后，文件访问等权限由官方客户端申请。"
@@ -638,6 +794,13 @@ final class ThemeModel: ObservableObject {
             guard response == .alertSecondButtonReturn else {
                 self.status = "已取消重启"
                 return
+            }
+            if saveDraft {
+                do { try self.writeTheme() }
+                catch {
+                    self.status = "未重启，无法保存主题。\(error.localizedDescription)"
+                    return
+                }
             }
             self.run(script: "start-private-theme.sh", arguments: ["--restart-existing"],
                      running: "正在重启并应用主题…", onSuccess: onSuccess)
@@ -735,13 +898,21 @@ private enum StudioSection: String, CaseIterable {
 private enum Portrait: String, CaseIterable {
     case back = "回眸"
     case letter = "来信"
+    case morning = "晨安"
+    case reading = "共读"
+    case heart = "收笔"
+    case moon = "晚安"
+    case cat = "午后花房"
     case firefly = "萤火花庭"
+
+    var key: String { String(describing: self) }
 
     func filename(night: Bool) -> String {
         switch self {
         case .back: return night ? "elysia-v5-nocturne.png" : "elysia-v5-back.png"
         case .letter: return night ? "elysia-v5-billet.png" : "elysia-v5-letter.png"
         case .firefly: return "firefly-maid-garden-hero-v1.png"
+        default: return "elysia-v5-\(key).png"
         }
     }
 }
@@ -768,7 +939,7 @@ struct ContentView: View {
     private var paper: Paper { previewDark ? .night : (model.options.day == "blush" ? .blush : .wine) }
     private var portrait: Portrait {
         guard model.isElysia else { return .firefly }
-        return model.options.pic == "letter" ? .letter : .back
+        return Portrait.allCases.first { $0.key == model.options.pic } ?? .back
     }
     private var still: Bool { systemStill || model.options.motion == 0 || model.options.motion == 3 }
     private var focused: Bool {
@@ -788,7 +959,7 @@ struct ContentView: View {
 
     private var appVersionLabel: String {
         let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "5.1"
+        let version = info["CFBundleShortVersionString"] as? String ?? "5.2"
         let build = info["CFBundleVersion"] as? String ?? "?"
         return "v\(version) · \(build)"
     }
@@ -873,6 +1044,9 @@ struct ContentView: View {
                 title("花笺", size: 25)
                 Text("Elysia Atelier").font(.system(size: 15, design: .serif).italic()).foregroundStyle(paper.tone)
                 Spacer()
+                Button { model.showAdvanced = false } label: {
+                    Label("回到画集", systemImage: "book").font(.system(size: 13)).foregroundStyle(paper.tone)
+                }.buttonStyle(.plain)
                 Text(appVersionLabel).font(.system(size: 12, design: .serif)).foregroundStyle(paper.sub)
             }
             .padding(.top, 28).padding(.bottom, 9)
@@ -903,17 +1077,18 @@ struct ContentView: View {
         VStack(spacing: 0) {
             GeometryReader { proxy in
                 let size = proxy.size
-                let zoom = section == .reading && !focused
+                let reading = section == .reading && !focused
                 let pan = (model.taskPortraitPan - 50) / 100
                 ZStack(alignment: .top) {
                     paper.paper
                     if !focused {
                         if let artwork = Self.images[portrait.filename(night: previewDark)] {
-                            let width = max(size.width * (zoom ? 1.35 : 1), size.height * artwork.size.width / artwork.size.height)
-                            Image(nsImage: artwork).resizable().interpolation(.high)
-                                .frame(width: width, height: width * artwork.size.height / artwork.size.width)
-                                .frame(width: size.width, height: size.height, alignment: .top)
-                                .offset(x: zoom ? pan * (width - size.width) : (portrait == .firefly ? -0.19 * (width - size.width) : 0))
+                            let area = max(80, size.height - (reading ? 106 : 38))
+                            let width = min(size.width * (reading ? 0.83 : 0.965), area * artwork.size.width / artwork.size.height)
+                            Image(nsImage: artwork).resizable().interpolation(.high).scaledToFit()
+                                .frame(width: width, height: area)
+                                .frame(width: size.width, height: area + 38)
+                                .offset(x: reading ? pan * (size.width - width) : 0)
                                 .accessibilityLabel(portrait.rawValue)
                                 .id(portrait.filename(night: previewDark))
                                 .transition(.opacity)
@@ -966,7 +1141,7 @@ struct ContentView: View {
                 Button("返回工坊") { showPicture = false }.keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 18).padding(.bottom, 12)
         }
-        .frame(width: portrait == .firefly ? 755 : 425)
+        .frame(width: portrait == .firefly || portrait == .cat ? 755 : 425)
         .background(paper.paper).foregroundStyle(paper.ink).tint(paper.tone)
         .environment(\.colorScheme, previewDark ? .dark : .light)
     }
@@ -984,7 +1159,7 @@ struct ContentView: View {
         let id = picture == .firefly ? "firefly-maid-garden" : "elysia-origin"
         if let preset = model.presets.first(where: { $0.id == id }) {
             model.selectPreset(preset)
-            if picture != .firefly { model.options.pic = picture == .back ? "back" : "letter" }
+            if picture != .firefly { model.options.pic = picture.key }
         }
     }
 
@@ -1010,7 +1185,7 @@ struct ContentView: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("精选画稿")
-                HStack(spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 10) {
                     ForEach(Portrait.allCases, id: \.self) { picture in
                         pictureButton(picture)
                     }
@@ -1028,7 +1203,7 @@ struct ContentView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("爱莉希雅 · 始源花海").fontWeight(.medium)
-                        note("白天与夜晚各有一幅画。日间纸色会为你保留。")
+                        note("回眸与来信各有夜稿，其他画稿随深浅模式调整底色。")
                     }
                 }
             } else {
@@ -1069,7 +1244,7 @@ struct ContentView: View {
         return Button { select(picture) } label: {
             VStack(spacing: 0) {
                 GeometryReader { geo in
-                    image(for: picture).scaledToFill()
+                    image(for: picture).scaledToFit()
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                         .clipped()
                         .overlay(alignment: .topTrailing) {
@@ -1219,10 +1394,11 @@ struct ContentView: View {
             if model.hasVoicePack {
                 voiceSample(greeting: true)
                 voiceSample(greeting: false)
-            } else {
-                smallButton("从米哈游获取中文原声", icon: "arrow.down.circle") { model.fetchVoices() }
+            }
+            if model.studioCaptions == nil {
+                smallButton(model.hasVoicePack ? "更新为高清原声" : "从米哈游获取中文原声", icon: "arrow.down.circle") { model.fetchVoices() }
                     .disabled(model.isBusy)
-                note("点击后联网获取两段录音，保存在本机。")
+                note("下载并校准 16 段原声，旧版保留在本机。")
             }
             HStack {
                 note("《崩坏3》爱莉希雅 · 中文配音 宴宁")
@@ -1232,7 +1408,7 @@ struct ContentView: View {
                 }
             }
             line
-            setting("水晶提示音", icon: "music.note", enabled: $model.options.effects)
+            setting("提示音与纸声", icon: "music.note", enabled: $model.options.effects)
             HStack(spacing: 10) {
                 smallButton("问候", icon: "play.fill") { model.previewSound("hello.wav") }
                 smallButton("书签", icon: "play.fill") { model.previewSound("mark.wav") }
@@ -1246,9 +1422,10 @@ struct ContentView: View {
 
     private func voiceSample(greeting: Bool) -> some View {
         let short = model.options.style == 1
-        let filename = greeting ? (short ? "short.wav" : "welcome.mp3") : (short ? "ok.wav" : "finish.wav")
+        let selected = (greeting ? model.options.greetClip : model.options.finishClip) ?? "auto"
+        let chosen = selected != "auto" && (!short || ["short", "ok", "hi", "mhm", "giggle"].contains(selected))
         let label = greeting ? "问候" : "完成"
-        let caption = greeting ? (short ? "嗨～" : "嗨，想我了吗？") : (short ? "轻笑" : "真棒，夸夸你哦。")
+        let caption = chosen ? "指定原声" : short ? "语气词轮播" : "原声轮播"
         return HStack(spacing: 12) {
             Toggle("\(label)时自动播放", isOn: greeting ? $model.options.greet : $model.options.finish)
                 .toggleStyle(.switch).controlSize(.small).labelsHidden()
@@ -1257,13 +1434,16 @@ struct ContentView: View {
                 note(caption)
             }
             Spacer()
-            smallButton("试听", icon: "play.fill") { model.previewSound(filename) }
+            smallButton("试听", icon: "play.fill") {
+                if chosen { model.previewSound(VoicePack.filename(selected)) }
+                else { model.previewAutomaticVoice(greeting: greeting) }
+            }
                 .accessibilityLabel("试听\(label)")
         }
     }
 
     private var readingPreview: some View {
-        let alpha = previewDark ? 0.84 + model.readingPaper * 0.16 : 0.76 + model.readingPaper * 0.24
+        let alpha = systemSolid || model.reduceTransparency ? 1 : 0.76 + model.readingPaper * 0.24
         let phrases = ["嗨，想我了吗？", "这一笔，想留下怎样的你？", "愿你的好奇心，一直有回声。"]
         return VStack(alignment: .leading, spacing: 0) {
             Spacer()
@@ -1289,10 +1469,13 @@ struct ContentView: View {
                     .background(paper.fold, in: RoundedRectangle(cornerRadius: 7))
             }
             .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-            .background(paper.card.opacity(systemSolid || model.reduceTransparency ? 1 : alpha), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(paper.rule))
             if focused { Spacer() }
         }.padding(22)
+        .background(LinearGradient(stops: [
+            .init(color: .clear, location: 0.36),
+            .init(color: paper.paper.opacity(alpha), location: 0.69),
+            .init(color: paper.paper, location: 0.96)
+        ], startPoint: .top, endPoint: .bottom))
     }
 
     private var readingControls: some View {

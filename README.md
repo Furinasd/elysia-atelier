@@ -10,7 +10,7 @@
 
 <p align="center">
   保留官方签名 · 长对话自动减轻渲染负担<br>
-  <a href="https://github.com/Furinasd/elysia-atelier/releases/download/v5.1.0/Elysia-Atelier-5.1.0-macOS-arm64.zip"><strong>下载 5.1.0</strong></a> · <a href="#安装与恢复">安装</a> · <a href="#主题引擎">主题引擎</a> · <a href="#实机验证">实测</a> · <a href="https://github.com/Furinasd/elysia-atelier/discussions">讨论</a>
+  <a href="https://github.com/Furinasd/elysia-atelier/releases/download/v5.2.5/Elysia-Atelier-5.2.5-macOS-arm64.zip"><strong>下载 5.2.5</strong></a> · <a href="#安装与恢复">安装</a> · <a href="#主题引擎">主题引擎</a> · <a href="#实机验证">实测</a> · <a href="https://github.com/Furinasd/elysia-atelier/discussions">讨论</a>
 </p>
 
 <p align="center">
@@ -41,7 +41,7 @@
 
 ## 从首页到长对话
 
-**爱莉希雅 · 始源花海**　点 Codex 顶栏的花朵，直接在当前对话里把「来信」换成「回眸」。点「完成」，刚才写到一半的草稿还在。两幅画各有日稿和夜稿，选「跟随客户端」后，切回浅色时会记得你选的日间纸色。
+**爱莉希雅 · 始源花海**　点 Codex 顶栏的花朵，直接在当前对话里把「来信」换成「回眸」。点「完成」，刚才写到一半的草稿还在。一日画集收录七幅画，其中「回眸」和「来信」各有日稿和夜稿。新聊天和伙伴聊天可以单独选画。选「跟随客户端」后，切回浅色时会记得你选的日间纸色。
 
 <p align="center">
   <img src="docs/day.png" width="660" alt="花笺的日间画稿「回眸」，搭配象牙酒红纸色。"><br>
@@ -54,14 +54,16 @@
 
 - **对照两段代码**　点「阅读书签」→「记住当前位置」。往后翻几屏看完改动，再点「回到书签」，就能找回刚才那条回复。每个对话各留一个位置。
 - **留出整页读代码**　「静谧」保留画稿，停下落瓣。「专注阅读」还会收起人物，暂停自动声音。
-- **等回复写完**　爱莉可以送你一阵花瓣，或说一句「真棒，夸夸你哦」。手动停止生成、等待审批或输入框里已有草稿时，花笺会[跳过完成提醒](https://github.com/Furinasd/elysia-atelier/blob/v5.1.0/Engine/assets/elysia-desk.js#L315-L335)。
+- **等回复写完**　爱莉可以送你一阵花瓣，或说一句「真棒，夸夸你哦」。手动停止生成、等待审批或输入框里已有草稿时，花笺会[跳过完成提醒](Engine/assets/elysia-desk.js)。
 
 <details>
-<summary>声音与问候 · 中文原声、水晶提示音与本地音频</summary>
+<summary>悄悄话 · 中文原声、提示音与本地音频</summary>
 
-自动语音默认关闭。问候和完成语音可以分别开关，也可以只听语气词。三枚水晶提示音随包提供，分别用于问候、书签和完成。
+自动语音默认关闭。问候和完成语音可以分别开关，也可以只听语气词。随包提供开场、翻页、星光、花印、收信、问候、书签和完成八种音效。
 
-想听宴宁的中文原声，在桌面工坊的「声音与问候」里点「从米哈游获取中文原声」，试听后点「应用主题」。花笺[校验录音并在本机处理](Sources/VoicePack.swift)，原声不随安装包分发。也可以在对话内的面板里导入自己的音频，仅在本次页面加载期间生效。
+问候和收笔选段各自轮换，也可以固定喜欢的一句。打开「提示音与纸声」后，前台正常完成任务时先响铃，再接已开启的收笔语音。十分钟内再次完成仍会响铃，人声休息一会儿。
+
+想听宴宁的中文原声，在桌面工坊的「悄悄话」里点「获取中文原声」。已有旧包时点「更新为高清原声」。16 段录音统一使用 44.1 kHz 音源，逐句校准响度。试听满意后开启「Codex 自动语音」，点「完成」，再点「应用并打开 Codex」。花笺[校验录音并在本机处理](Sources/VoicePack.swift)，原声不随安装包分发。也可以在对话内的面板里导入自己的音频，仅在本次页面加载期间生效。
 
 </details>
 
@@ -73,21 +75,25 @@
 
 假设你在前文展开了一大段工具输出，原来的滚动位置可能已经变成另一条消息。花笺按对话在本机保存**消息标识、滚动位置和消息相对阅读区顶部的偏移**，不复制聊天正文。
 
-返回时先找原消息。如果 Codex 暂时移除了屏幕外的消息，花笺会先滚到附近，等它重新出现再对齐。仍找不到时，会退回点击前的位置并提示重新保存。[查看定位逻辑](https://github.com/Furinasd/elysia-atelier/blob/v5.1.0/Engine/assets/renderer-inject.js#L1607-L1677)
+返回时先找原消息。如果 Codex 暂时移除了屏幕外的消息，花笺会先滚到附近，等它重新出现再对齐。仍找不到时，会退回点击前的位置并提示重新保存。[查看定位逻辑](Engine/assets/renderer-inject.js)
 
 ### 长对话怎样减轻渲染负担
 
 引擎根据当前可见对话的滚动高度、元素数和图片数，自动减少背景模糊和装饰动画。切回短对话，效果按偏好恢复。
 
-以图片和元素较少的对话为例，内容高度达到 **16,000 像素** 时进入轻量模式。折叠一段输出后还剩 **14,000 像素**，继续保持轻量模式。降到 **12,000 像素以下** 才退出。用两套阈值可以避免在临界点反复切换。[查看切换条件](https://github.com/Furinasd/elysia-atelier/blob/v5.1.0/Engine/assets/renderer-inject.js#L1076-L1106)
+以图片和元素较少的对话为例，内容高度达到 **16,000 像素** 时进入轻量模式。折叠一段输出后还剩 **14,000 像素**，继续保持轻量模式。降到 **12,000 像素以下** 才退出。用两套阈值可以避免在临界点反复切换。[查看切换条件](Engine/assets/renderer-inject.js)
 
 ### 一次连续滚动，为什么只算一次位置
 
-智能伙伴需要知道输入框在哪，才能避开它。连续滚动时，客户端可能在每一步都通知「滚动结束」。花笺把这些通知合起来，等滚动停下约 **140 毫秒**再读布局。窗口大小或焦点改变时，仍会单独刷新。[查看滚动处理](https://github.com/Furinasd/elysia-atelier/blob/v5.1.0/Engine/assets/renderer-inject.js#L680-L714)
+智能伙伴需要知道输入框在哪，才能避开它。连续滚动时，客户端可能在每一步都通知「滚动结束」。花笺把这些通知合起来，等滚动停下约 **140 毫秒**再读布局。窗口大小或焦点改变时，仍会单独刷新。[查看滚动处理](Engine/assets/renderer-inject.js)
 
-窗口静置时，花笺也会减少查询。窗口、设置或本地指令有变化时[唤醒引擎](https://github.com/Furinasd/elysia-atelier/blob/v5.1.0/Engine/scripts/injector.mjs#L2044-L2066)，稳定后每 30 秒校准一次。
+窗口静置时，花笺也会减少查询。窗口、设置或本地指令有变化时[唤醒引擎](Engine/scripts/injector.mjs)，稳定后每 30 秒校准一次。
 
 ## 实机验证
+
+[花笺 5.2.5 原声验收](docs/5.2.5-原声验收.md) · 官方客户端 `26.1209.41427`。两轮真实回复结束后约 0.6 秒均响起收笔铃，第一轮接人声。长对话轻量模式进入和恢复正常。
+
+以下性能数据来自上一版。
 
 [花笺 5.1.0 验收记录](PROJECT_STATUS.md) · macOS 官方客户端 `26.1209.22210` · 独立资料目录
 
@@ -113,10 +119,10 @@
 
 需要 **Apple 芯片 Mac、macOS 14 或更高版本**，以及带有 Codex 功能和配套运行时的官方桌面客户端。
 
-**[下载花笺 5.1.0](https://github.com/Furinasd/elysia-atelier/releases/download/v5.1.0/Elysia-Atelier-5.1.0-macOS-arm64.zip)** · [发行说明](https://github.com/Furinasd/elysia-atelier/releases/tag/v5.1.0)
+**[下载花笺 5.2.5](https://github.com/Furinasd/elysia-atelier/releases/download/v5.2.5/Elysia-Atelier-5.2.5-macOS-arm64.zip)** · [发行说明](https://github.com/Furinasd/elysia-atelier/releases/tag/v5.2.5)
 
 1. 解压 ZIP，把 **花笺** 和 **花笺 Codex** 放在同一个文件夹，保留原名。
-2. 打开 **花笺**，预览并选择主题，点「应用主题」。如果 Codex 已打开，先保存工作，再确认重启。
+2. 打开 **花笺**，预览并选择画稿，点「应用并打开 Codex」。如果 Codex 已打开，先保存工作，再确认重启。
 3. 以后从 **花笺 Codex** 启动。想恢复原界面，在桌面工坊点「暂停美化」。
 
 从旧工坊迁移时可以保留旧版。花笺有独立的偏好目录，首次使用请重新选择设置。官方客户端更新可能影响主题兼容性。

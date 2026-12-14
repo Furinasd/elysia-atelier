@@ -1,14 +1,42 @@
-function createElyCompanion({ url, prefs, listen, root }) {
+function createElyCompanion({ url, prefs, bank, listen, root, plates, artKey, picture = () => prefs.pic, setGreeting }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const foreground = () => !document.hidden && document.hasFocus() &&
-    !["background", "idle"].includes(root.dataset.dreamPower);
+  const inWindow = () => !document.hidden && document.hasFocus() && root.dataset.dreamPower !== "background";
+  const foreground = () => inWindow() && root.dataset.dreamPower !== "idle";
   const enabled = () => !destroyed && root.hasAttribute("data-ely-paper");
   const focused = () => root.dataset.elyFocus === "1" || prefs.motion === 3;
   const motion = () => enabled() && !focused() && foreground() && prefs.motion > 0 &&
     !reduced.matches && root.dataset.elyStill !== "1" && root.dataset.reducedMotion !== "true" &&
     root.dataset.dreamPerformance !== "active";
-  const night = () => root.dataset.elyPaper === "ink";
-  const artKey = picture => night() ? (picture === "letter" ? "billet" : "nocturne") : picture;
+  const clips = {
+    welcome:"嗨，想我了吗？", finish:"真棒，夸夸你哦。", short:"嗨～", ok:"会心一笑",
+    morning:"嗨，早上好。", day:"今天也是美好的一天！", here:"嗯嗯，我在呀。", found:"我就知道你会找我。",
+    hi:"嗨。", mhm:"嗯嗯。", praise:"真棒！", giggle:"抿嘴轻笑", rely:"可以多依赖我一些哦。",
+    rest:"你该休息啦。", ears:"喜欢我的耳朵吗？", miss:"怎么，想我啦？",
+    ...bank.captions
+  };
+  const brief = ["short","ok","hi","mhm","giggle"];
+  const available = id => !!url("voice:" + id) && (!prefs.style || brief.includes(id));
+  // A daily starting point also works after a cold launch, without storing
+  // conversation IDs or playback history. Manual picks and imports win.
+  const positions = new Map();
+  const current = [];
+  function pick(index) {
+    if (url("custom" + index)) return {key:"custom" + index, text:"本页导入的音频"};
+    const selected = index ? prefs.finishClip : prefs.greetClip;
+    if (available(selected)) return {key:"voice:" + selected, text:clips[selected]};
+    const list = (prefs.style ? [bank.briefGreeting, bank.briefFinish] : [bank.greeting, bank.finish])[index];
+    const choices = list.filter(available);
+    if (!choices.length) return null;
+    const now = new Date();
+    const day = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+    const position = positions.get(list) ?? (index ? 0 : day % choices.length);
+    const id = choices[position];
+    return {key:"voice:" + id, text:clips[id], list, next:(position + 1) % choices.length};
+  }
+  function voiceLine() {
+    return current[0]?.text ?? pick(0)?.text ?? clips[plates[picture()].greet];
+  }
+  function resetSelection() { current.length = 0; }
   const visible = el => el.checkVisibility() && el.clientWidth > 0 && el.clientHeight > 0;
   const mainArea = () => [...document.querySelectorAll("main[data-app-shell-main-surface],main.main-surface")].find(visible);
 
@@ -17,7 +45,7 @@ function createElyCompanion({ url, prefs, listen, root }) {
   let viewer, print, save, notice, message, replay, petals;
   let folding, removeNotice, clearLeaves, stamp;
   let returnTo, activeMain, nativeBar;
-  let artPicture = "back";
+  let lastGreeting = "", lastFinish = 0, rewardClip;
   const animations = new Set();
   const sizeObserver = new ResizeObserver(sizeFrame);
 
@@ -118,45 +146,57 @@ function createElyCompanion({ url, prefs, listen, root }) {
     delete root.dataset.elyPlaying;
   }
 
-  function play(key, manual, index) {
-    if (!enabled() || document.hidden || !document.hasFocus()) return;
-    if (!manual && (!foreground() || focused() || sound?.manual)) return;
-    if (sound?.key === key) {
-      if (manual) stopAudio();
-      return;
-    }
+  // One player at a time. A cue can lead into a voice, but a cancelled
+  // player must never start the next clip or consume its cooldown.
+  function play(key, {manual = false, index, started, next} = {}) {
+    if (!enabled() || !inWindow() || !prefs.volume) return;
+    if (!manual && (focused() || sound?.manual)) return;
+    if (manual && sound?.key === key) return stopAudio();
     const source = url(key);
-    if (!source) return;
+    if (!source) return next?.();
     stopAudio();
     const audio = new Audio(source);
-    audio.volume = prefs.volume;
-    sound = { audio, manual, key, index };
+    const gain = key.startsWith("voice:") ? bank.gain[key.slice(6)] : 1;
+    audio.volume = prefs.volume * gain;
+    sound = { audio, manual, key, index, gain };
     if (index !== undefined) root.dataset.elyPlaying = String(index);
-    audio.onended = stopAudio;
-    audio.play().catch(error => {
+    audio.onended = () => {
       if (sound?.audio !== audio) return;
       stopAudio();
+      next?.();
+    };
+    audio.play().then(() => {
+      if (sound?.audio === audio) started?.();
+    }).catch(error => {
+      if (sound?.audio !== audio) return;
+      stopAudio();
+      console.warn("Elysia audio", key, error);
       if (manual) showNotice("音频无法播放，请再试一次。", false);
-      if (error.name !== "NotAllowedError") console.warn("Elysia audio", error);
+      else next?.();
     });
   }
 
-  function playVoice(index, manual = true) {
+  function playVoice(index, manual = true, clip = pick(index), started) {
     if (index !== 0 && index !== 1) return;
     if (!manual && (!prefs.voice || !(index ? prefs.finish : prefs.greet))) return;
-    const custom = "custom" + index;
-    const original = prefs.style ? ["short", "ok"] : ["welcome", "finish"];
-    const key = url(custom) ? custom : original[index];
-    if (!url(key)) {
+    if (!clip || !url(clip.key)) {
       if (manual) showNotice("请在桌面工坊「声音与问候」获取中文原声，或导入本地音频。", false);
       return;
     }
-    play(key, manual, index);
+    if (manual && sound?.index === index) return stopAudio();
+    play(clip.key, {manual, index, started() {
+      if (clip.list && clip !== current[index]) positions.set(clip.list, clip.next);
+      current[index] = clip;
+      if (!index) setGreeting(clip.text);
+      started?.();
+    }});
   }
 
   function playChime(name, manual = true) {
-    if (!["hello", "mark", "done"].includes(name) || (!manual && !prefs.effects)) return;
-    play(name, manual);
+    if (!["hello", "mark", "done", "paper", "close", "wax", "star"].includes(name)) return;
+    if (!manual && (!prefs.effects || !foreground() || sound?.index !== undefined ||
+        sound?.key === "done" || sound?.key === "hello")) return;
+    play(name, {manual});
   }
 
   function clearPetals() {
@@ -215,7 +255,7 @@ function createElyCompanion({ url, prefs, listen, root }) {
       stamp = image("ely-letter-seal");
       message = make("span", "ely-receipt-line");
       message.setAttribute("role", "status");
-      replay = button("试听完成语音", "ely-replay", () => playVoice(1));
+      replay = button("试听完成语音", "ely-replay", () => playVoice(1, true, rewardClip));
       replay.dataset.elyListen = "1";
       replay.append(icon("M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"));
       const close = button("收起提示", "ely-dismiss", dismiss);
@@ -233,15 +273,30 @@ function createElyCompanion({ url, prefs, listen, root }) {
     removeNotice = setTimeout(dismiss, reward ? 5500 : 3000);
   }
 
-  function signal(index) {
-    if (!enabled() || !foreground() || focused() || viewer?.open || sheet?.isConnected) return;
+  function signal(index, preview = false) {
+    const done = index === 1, greeting = index === 0;
+    if (!enabled() || !inWindow() || focused() || viewer?.open || sheet?.isConnected) return;
+    if (!done && !foreground()) return;
     const main = mainArea();
     if (!main) return;
-    const kind = index === 1 ? "done" : index === 0 ? "hello" : "mark";
-    if (index === 1 && prefs.reward) showNotice("真棒，夸夸你哦。", true);
-    if (index !== undefined && prefs.voice && (index ? prefs.finish : prefs.greet)) playVoice(index, false);
-    else playChime(kind, false);
-    if (kind === "done" ? prefs.reward : kind === "hello" ? prefs.petals : prefs.stamp) scatter(kind, main);
+    const kind = done ? "done" : greeting ? "hello" : "mark";
+    const today = new Date().toDateString();
+    if (greeting && lastGreeting === today) return;
+    const clip = index !== undefined && prefs.voice && (done ? prefs.finish : prefs.greet) && pick(index);
+    const speak = clip && (!done || preview || Date.now() - lastFinish >= 600000);
+    if (done && prefs.reward) {
+      rewardClip = clip || pick(1);
+      showNotice(speak && !url("custom1") ? clip.text : "这一笔，写好啦。", true);
+    }
+    const started = () => { if (greeting) lastGreeting = today; };
+    const say = () => playVoice(index, false, clip, () => {
+      started();
+      if (done && !preview) lastFinish = Date.now();
+    });
+    if (!done && !greeting) playChime("mark", false);
+    else if (prefs.effects) play(kind, {started, next:speak ? say : null});
+    else if (speak) say();
+    if (done ? prefs.reward : greeting ? prefs.petals : prefs.stamp) scatter(kind, main);
   }
 
   function createSheet() {
@@ -251,23 +306,32 @@ function createElyCompanion({ url, prefs, listen, root }) {
     letterArt = image("ely-letter-art", "爱莉的来信");
     const paper = make("section", "ely-billet");
     paper.tabIndex = -1;
-    const last = make("p", "", "要是还没想好，也没关系。");
-    last.append(document.createElement("br"), "陪我看一会儿花，好不好？");
+    const letter = make("p", "ely-letter-copy");
+    const closing = make("p", "ely-letter-closing");
     const actions = make("div", "ely-letter-actions");
     const fold = button("收好这封信", "ely-fold", () => foldLetter(true));
     const seal = image("ely-letter-seal");
     paint(seal, "seal");
     fold.append(seal, "收好这封信");
-    artButton = button("一起看花", "ely-blossom", () => viewArt("letter"));
+    artButton = button("一起看花", "ely-blossom", () => viewArt());
     artButton.append(icon("M12 11v10m0-3Q5 19 4 15q6-1 8 3m0 0q7 1 8-3-6-1-8 3M9 5a3 3 0 1 1 6 0 3 3 0 1 1 0 6 3 3 0 1 1-6 0 3 3 0 1 1 0-6M12 7a1 1 0 1 0 .01 0"), "一起看花");
     actions.append(fold, artButton);
     paper.append(
       make("div", "ely-letter-salute", "Dear Ely,"),
-      make("p", "", "今天有件事，我想先告诉你。"),
-      make("p", "", "刚才你还没打出第一个字的时候，我就已经很期待，今天的你会写下什么了。"),
-      last, make("div", "ely-letter-signature", "Yours, Elysia"), actions
+      letter, closing, make("div", "ely-letter-signature", "Yours, Elysia"), actions
     );
     sheet.append(letterArt, paper);
+  }
+
+  function paintLetter() {
+    const key = artKey();
+    if (sheet.dataset.art === key && letterArt.getAttribute("src") === url(key)) return;
+    const {name, letter, end} = plates[picture()];
+    sheet.dataset.art = key;
+    sheet.querySelector(".ely-letter-copy").textContent = letter;
+    sheet.querySelector(".ely-letter-closing").textContent = end;
+    letterArt.alt = "爱莉希雅 · " + name;
+    paint(letterArt, key);
   }
 
   function showLetter() {
@@ -278,7 +342,7 @@ function createElyCompanion({ url, prefs, listen, root }) {
     dismiss();
     attach(main);
     if (!sheet) createSheet();
-    paint(letterArt, artKey("letter"));
+    paintLetter();
     returnTo = document.activeElement;
     sheet.inert = false;
     frame.append(sheet);
@@ -287,7 +351,7 @@ function createElyCompanion({ url, prefs, listen, root }) {
     paper.focus({ preventScroll: true });
     animate(sheet, [{ opacity: 0 }, { opacity: 1 }], 210);
     animate(paper, [{ opacity: 0, translate: "0 16px" }, { opacity: 1, translate: "0 0" }], 450, 105);
-    playChime("mark", false);
+    playChime("paper", false);
   }
 
   function finishFold() {
@@ -300,6 +364,7 @@ function createElyCompanion({ url, prefs, listen, root }) {
   function foldLetter(restore) {
     if (!sheet?.isConnected) return;
     if (viewer?.open) viewer.close();
+    if (restore) playChime("close", false);
     if (restore && returnTo?.isConnected) returnTo.focus({ preventScroll: true });
     sheet.inert = true;
     returnTo = null;
@@ -309,17 +374,17 @@ function createElyCompanion({ url, prefs, listen, root }) {
   }
 
   function paintPrint() {
-    const key = artKey(artPicture);
+    const key = artKey();
+    const label = plates[picture()].name;
+    if (!url(key)) { save.removeAttribute("href"); return; }
     paint(print, key);
-    const label = artPicture === "letter" ? "来信" : "回眸";
     print.alt = "爱莉希雅 · " + label;
-    save.download = "爱莉希雅-" + label + (night() ? "-月下" : "") + ".png";
+    save.download = "爱莉希雅-" + label + (key !== picture() ? "-月下" : "") + ".png";
     save.href = url(key);
   }
 
-  function viewArt(picture) {
+  function viewArt() {
     if (!enabled()) return;
-    artPicture = ["back", "letter"].includes(picture) ? picture : prefs.pic;
     hush();
     if (!viewer) {
       viewer = make("dialog", "ely-art-view");
@@ -355,24 +420,25 @@ function createElyCompanion({ url, prefs, listen, root }) {
 
   function update() {
     if (destroyed) return;
-    if (!enabled() || focused() || !foreground()) hush();
+    if (!enabled() || focused() || !inWindow()) hush();
+    else if (!prefs.volume) stopAudio();
     else if (sound) {
       const { index, manual, audio } = sound;
       const allowed = index === undefined ? prefs.effects : prefs.voice && (index ? prefs.finish : prefs.greet);
       if (!manual && !allowed) stopAudio();
-      else if (audio.volume !== prefs.volume) audio.volume = prefs.volume;
+      else if (audio.volume !== prefs.volume * sound.gain) audio.volume = prefs.volume * sound.gain;
     }
     if (!motion() && (petals || animations.size)) endMotion();
     if (viewer?.open) {
       if (!enabled()) viewer.close();
-      else if (print.getAttribute("src") !== url(artKey(artPicture))) paintPrint();
+      else if (print.getAttribute("src") !== url(artKey())) paintPrint();
     }
     if (!frame?.isConnected) return;
     const main = mainArea();
     if (!enabled() || focused() || !main || (!prefs.reward && !replay?.hidden) || !foreground()) dismiss();
     if (sheet?.isConnected) {
       if (!enabled() || focused() || main?.dataset.elysiaSurface !== "home") foldLetter(false);
-      else paint(letterArt, artKey("letter"));
+      else paintLetter();
     }
     if (main && frame.isConnected) attach(main);
   }
@@ -412,7 +478,8 @@ function createElyCompanion({ url, prefs, listen, root }) {
   listen(document, "beforeinput", () => { if (enabled() && (petals || sound)) hush(); }, { capture: true });
   listen(reduced, "change", update);
   return {
-    animate, showLetter, viewArt, playVoice, playChime, greet: () => signal(0), done: () => signal(1),
+    clips, available, voiceLine, resetSelection, animate, showLetter, viewArt, playVoice, playChime,
+    greet: () => signal(0), done: () => signal(1), previewDone: () => signal(1, true),
     mark: () => signal(), hush, update, destroy
   };
 }

@@ -1,0 +1,20 @@
+{
+  "gain": {
+    "welcome": 0.390, "finish": 0.337, "short": 0.322, "ok": 0.803,
+    "morning": 0.363, "day": 0.390, "here": 0.497, "found": 0.493,
+    "hi": 0.273, "mhm": 0.459, "praise": 0.459, "giggle": 1,
+    "rely": 0.437, "rest": 0.408, "ears": 0.427, "miss": 0.513
+  },
+  "studioCaptions": {
+    "here": "爱莉希雅就在这里。",
+    "mhm": "哇～",
+    "praise": "得好好奖励一下你呢。",
+    "rely": "多和我说说话吧。",
+    "ears": "我喜欢你的声音。",
+    "miss": "你是特意来见我的吗？"
+  },
+  "greeting": ["found", "miss", "day", "rely", "here", "welcome"],
+  "finish": ["finish", "giggle", "praise", "ok"],
+  "briefGreeting": ["hi", "mhm", "short"],
+  "briefFinish": ["ok", "giggle", "mhm"]
+}

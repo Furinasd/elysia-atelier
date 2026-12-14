@@ -68,9 +68,9 @@ xcrun clang -target "$SWIFT_TARGET" -fobjc-arc -Wall -O2 "$ROOT/Sources/CodexPro
   -framework AppKit -framework Security -o "$HELPER"
 codesign --force --sign "$SIGNER" --identifier io.github.furinasd.elysia-atelier.process "$HELPER"
 codesign --verify --strict "$HELPER"
-xcrun swiftc -target "$SWIFT_TARGET" -parse-as-library "$ROOT/Sources/ElysiaAtelier.swift" "$ROOT/Sources/VoicePack.swift" \
+xcrun swiftc -target "$SWIFT_TARGET" -parse-as-library "$ROOT/Sources/ElysiaAtelier.swift" "$ROOT/Sources/VoicePack.swift" "$ROOT/Sources/Album.swift" \
   -o "$APP/Contents/MacOS/ElysiaAtelier" \
-  -framework SwiftUI -framework AppKit -framework AVFoundation -O
+  -framework SwiftUI -framework AppKit -framework AVFoundation -framework WebKit -O
 cp "$ROOT/Info.plist" "$APP/Contents/Info.plist"
 # Only copy verified release assets, never imported audio or local working files.
 resources="$APP/Contents/Resources"

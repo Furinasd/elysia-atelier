@@ -9,7 +9,13 @@ outputs/
 *.mobileprovision
 *.mp3
 voices-v1/
+voices-v2/
 Engine/assets/elysia-v5/*.wav
 !Engine/assets/elysia-v5/hello.wav
 !Engine/assets/elysia-v5/done.wav
 !Engine/assets/elysia-v5/mark.wav
+!Engine/assets/elysia-v5/bloom.wav
+!Engine/assets/elysia-v5/close.wav
+!Engine/assets/elysia-v5/paper.wav
+!Engine/assets/elysia-v5/star.wav
+!Engine/assets/elysia-v5/wax.wav

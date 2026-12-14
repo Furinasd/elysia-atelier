@@ -1,6 +1,17 @@
+// The workshop's selection belongs to the reading page. Never persist
+// an automatic match or change another surface when following navigation.
+function elyScenePicture(prefs, scene, night) {
+  if (scene === "task") return prefs.pic;
+  const home = prefs.homePic && prefs.homePic !== "auto" ? prefs.homePic :
+    (night && prefs.pic !== "moon" ? "moon" : prefs.pic === "back" ? "letter" : "back");
+  if (scene === "home") return home;
+  if (prefs.dotPic && prefs.dotPic !== "auto") return prefs.dotPic;
+  return ["cat","reading","heart"].find(id => id !== prefs.pic && id !== home);
+}
+
 // Keep the application's editor, project picker, title buttons and sidebar in place.
 // Only data owned by this module is shared with the native workshop.
-function createElyDesk({prefs, urls, ensure, cleanup, key}) {
+function createElyDesk({prefs, bank, urls, letterFont, ensure, cleanup, key, loadPortrait}) {
   const root = document.documentElement;
   const events = new AbortController();
   const listen = (el, name, fn, opts={}) => el.addEventListener(name,fn,{
@@ -22,7 +33,43 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
     return b;
   };
   const url = name => urls[name];
-  const companion = createElyCompanion({url, prefs, root, listen});
+  const plates = {
+    back:{name:"回眸", night:"nocturne", greet:"miss", intro:"Miss Me?",
+      line:"刚才，好像听见有人叫我的名字。",
+      letter:"走到花廊的尽头，我突然很想回头看看。你果然还在那里呢。我猜，你也在等我回头，对不对？",
+      end:"下次想我的时候，就悄悄叫我一声。精灵的耳朵，可是很灵的。"},
+    letter:{name:"来信", night:"billet", greet:"welcome", intro:"Dear Ely,",
+      line:"这封信我写了三遍。最后只留了一句。",
+      letter:"第一次写的是「见字如晤」，写完就忍不住笑了。第二次呢，信纸都写满了，还没说到最想说的那一句。",
+      end:"第三次，我写下了你的名字。然后在旁边，画了一颗心。"},
+    morning:{name:"晨安", greet:"morning", intro:"Good Morning",
+      line:"路过花店的时候，第一枝百合刚好开了。",
+      letter:"花瓣上还挂着一点点露水呢。出门的时候我走得特别慢，生怕它掉了。结果呀，一见到你，光顾着招手，还是把它晃掉了。",
+      end:"今天的第一朵花，连同这个有点笨拙的早安，都送给你啦。"},
+    reading:{name:"共读", greet:"rely", intro:"Side by Side",
+      line:"下次见面，就从这一页读起。",
+      letter:"刚才那一页，我其实读了三遍。第一次是因为句子很漂亮，第二次是想念给你听。至于第三次嘛……我发现你读到喜欢的地方，嘴角会偷偷翘起来。",
+      end:"我把丝带夹在这儿。你慢慢读，我再偷偷看一会儿。"},
+    heart:{name:"收笔", greet:"finish", intro:"For You",
+      line:"我把今天最漂亮的那一点晚霞，偷偷藏在手心里了。",
+      letter:"你刚刚停下来的时候，靠在椅背上，长长地舒了一口气。我就知道，那件让你来回琢磨了好久的事，终于有了着落。",
+      end:"先别急着翻到下一页。让我好好看看，今天这么了不起的你。"},
+    moon:{name:"晚安", greet:"rest", intro:"Good Night",
+      line:"今晚的最后一颗星，先寄存在我这里。",
+      letter:"月亮已经走到窗沿了。我替你把今天没写完的那半句话折了个角，这样，明天早上就不怕找不到它了。",
+      end:"闭上眼睛吧。要是梦里有一条开满花的小路，记得走慢一点。我就在转弯的地方等你。"},
+    cat:{name:"午后花房", greet:"found", intro:"P.S.",
+      line:"今天还有一位小小的寄信人。",
+      letter:"它非要在你的名字旁边，按一枚爪印。我刚想把信装好，它又伸出爪子，轻轻碰了一下我的脸。",
+      end:"所以呀，要是信封上沾了一根白色的毛，你就知道是谁偷偷来过了。"}
+  };
+  let scene = "task";
+  const pictureKey = () => scene === "task" ? "pic" : scene + "Pic";
+  const picture = () => elyScenePicture(prefs, scene, root.dataset.elyPaper === "ink");
+  const artKey = () => root.dataset.elyPaper === "ink" ? plates[picture()].night || picture() : picture();
+  const companion = createElyCompanion({url, prefs, bank, root, listen, plates, artKey, picture,
+    setGreeting: text => { greetingText.textContent = text; }
+  });
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const control = make("div","ely-tools");
   control.id = "ely-controls";
@@ -86,13 +133,15 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
   popup.append(cover,panel);
   const salutation = make("div","ely-greeting");
   const wording = make("div","ely-address","Dear Ely,");
-  const headline = make("div","ely-hello","嗨，想我了吗？");
+  const headline = make("div","ely-hello");
+  const greetingText = make("span","ely-line");
   const play = button("listen0","试听爱莉希雅中文原声");
   play.dataset.elyListen = "0";
   play.append(icon("play"));
-  headline.append(play);
+  headline.append(greetingText,play);
   const subtitle = button("next","翻看下一句问候","今天，想一起创造点什么呢？");
-  salutation.append(wording,headline,subtitle);
+  const chapter = make("div","ely-chapter");
+  salutation.append(chapter,wording,headline,subtitle);
   const seal = button("letter","拆开爱莉的信");
   const stamp = make("img","");stamp.src=urls.seal;stamp.alt="";
   const inbox = make("span","","一封来自爱莉的信");
@@ -103,11 +152,10 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
   const localAudio = make("input","");
   localAudio.type = "file";localAudio.accept="audio/*";
   let index = 0, tab = 0, line = 0, active = false, pending = null, quiet = false;
-  let openStudio=false, placeFrame = 0, lastHome, lastThread, inProgress = false, stopped = false, doneTimer, destroyed = false;
+  let openStudio=false, placeFrame = 0, lastHome, destroyed = false;
   const labels = ["今天，想一起创造点什么呢？","这一笔，想留下怎样的你？","愿你的好奇心，一直有回声。"];
-  const choices = {mode:["auto","day","night"],day:["wine","blush"],pic:["back","letter"],motion:[0,1,2,3],style:[0,1]};
-  const style = make("style","");
-  style.textContent = '@font-face{font-family:ElyLetter;src:url("'+url("pinyon")+'") format("truetype");font-display:swap}';
+  const choices = {mode:["auto","day","night"],day:["wine","blush"],pic:Object.keys(plates),motion:[0,1,2,3],style:[0,1]};
+  if (letterFont) document.fonts.add(letterFont);
   function palette(compact, dark) {
     active = compact;
     if (!compact) {
@@ -123,9 +171,37 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
     return paper;
   }
   const wake = () => window.__elysiaOptionsChanged?.("changed");
-  function commit(change) {
-    if ("style" in change || change.voice===false || change.effects===false) companion.hush();
+  // One pending request and one disposable plate. The boot assets are owned
+  // by the renderer and share its cleanup path, including the base portrait.
+  let waiting = "", queued = "", supplied = "", portraitSrc = "", coverSrc = "";
+  function requestArt() {
+    const id = artKey();
+    if (url(id)) { waiting = queued = ""; return; }
+    if (waiting === id) return;
+    waiting = queued = id;
+    wake();
+  }
+  function supply(id, source) {
+    if (destroyed || waiting !== id || artKey() !== id) return;
+    const fresh = loadPortrait(source);
+    const previous = supplied ? urls[supplied] : null;
+    if (supplied) delete urls[supplied];
+    supplied = id;
+    urls[id] = fresh;
+    waiting = queued = "";
+    ensure();
+    if (popup.matches(":popover-open")) paintCover();
+    if (previous) URL.revokeObjectURL(previous);
+  }
+  function apply(change) {
+    if ([pictureKey(),"style","greetClip","finishClip","voice","effects","finish","greet"].some(k=>k in change && prefs[k]!==change[k])) {
+      companion.hush();
+      companion.resetSelection();
+    }
     Object.assign(prefs,change);
+  }
+  function commit(change) {
+    apply(change);
     pending={...prefs};
     wake();
     ensure();
@@ -136,25 +212,35 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
   const row = (k,text) => '<button type="button" class="ely-row" data-ely-action="'+k+'">'+text+'</button>';
   const caption = text => '<div class="ely-caption">'+text+'</div>';
   const heads = ["画稿与纸色","动效","声音与问候"];
+  function paintCover() {
+    const id=artKey();
+    if (url(id) && coverSrc!==url(id)) {
+      coverSrc=url(id);
+      cover.dataset.art=id;
+      cover.style.setProperty("--ely-cover-art",'url("'+coverSrc+'")');
+    }
+    if (!url(id)) {
+      coverSrc="";
+      cover.style.removeProperty("--ely-cover-art");
+      delete cover.dataset.art;
+    }
+    coverTitle.textContent=plates[picture()].name;
+    coverPaper.textContent=({wine:"象牙酒红",blush:"瓷白玫瑰",ink:"月下蔷薇"})[root.dataset.elyPaper];
+  }
   function paintPanel() {
     popup.dataset.paper=root.dataset.elyPaper;
     const pos = panel.scrollTop;
-    const paper=root.dataset.elyPaper;
-    const picture=paper==="ink"?(prefs.pic==="letter"?"billet":"nocturne"):prefs.pic;
-    if(cover.dataset.art!==picture){
-      cover.dataset.art=picture;
-      cover.style.backgroundImage='url("'+url(picture)+'")';
-      coverTitle.textContent=prefs.pic==="letter"?"来信":"回眸";
-    }
-    coverPaper.textContent=({wine:"象牙酒红",blush:"瓷白玫瑰",ink:"月下蔷薇"})[paper];
+    requestArt();
+    paintCover();
     const current = panel.contains(document.activeElement) ? document.activeElement.dataset.elyAction : null;
     let html='<div class="ely-head"><b>花笺</b><em>Elysia Atelier</em>'+row("close","关闭")+'</div><div class="ely-tabs">'+
       heads.map((t,i)=>'<button type="button" aria-pressed="'+(tab===i)+'" data-ely-action="tab:'+i+'">'+t+'</button>').join("")+'</div>';
     if (tab===0) {
-      html += toggle("enabled","主题美化",true)+group("mode",["跟随客户端","日间","月下蔷薇"])+caption("日间纸色")+group("day",["象牙酒红","瓷白玫瑰"])+caption("常驻画稿")+'<div class="ely-picks">';
-      const night=root.dataset.elyPaper==="ink";
-      for(const [i,key] of (night?["nocturne","billet"]:["back","letter"]).entries()){
-        html+='<button type="button" data-ely-action="pic:'+i+'" aria-pressed="'+(prefs.pic===choices.pic[i])+'"><img alt="" src="'+url(key)+'">'+(i?"来信":"回眸")+'</button>';
+      html += toggle("enabled","主题美化",true)+group("mode",["跟随客户端","日间","月下蔷薇"])+caption("日间纸色")+group("day",["象牙酒红","瓷白玫瑰"])+caption(({home:"新聊天画稿",dot:"伙伴聊天画稿",task:"对话画稿"})[scene])+'<div class="ely-picks">';
+      if (scene!=="task") html+='<button type="button" data-ely-action="autoPic" aria-pressed="'+(prefs[pictureKey()]==="auto")+'">自动搭配</button>';
+      for (const picture of ["morning","letter","reading","back","heart","moon","cat"]) {
+        const i=choices.pic.indexOf(picture);
+        html+='<button type="button" data-ely-action="pic:'+i+'" aria-pressed="'+(prefs[pictureKey()]===picture)+'">'+plates[picture].name+'</button>';
       }
       html+='</div>'+row("art","单独看画") + toggle("focus","专注阅读",quiet||prefs.motion===3);
     } else if(tab===1) {
@@ -167,10 +253,15 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
       html+=toggle("voice","自动语音")+group("style",["中文原声","只听语气词"]);
       for(const [i,k] of ["greet","finish"].entries()){
         const custom=!!urls["custom"+i];
-        const phrase=custom?"本页已导入":(prefs.style?["嗨～","轻笑"]:["嗨，想我了吗？","真棒，夸夸你哦。"])[i];
-        html+='<div class="ely-sample">'+toggle(k,i?"完成":"问候")+'<span>'+phrase+'</span>'+row("listen"+i,"试听")+row((custom?"clear":"import")+i,custom?"还原":"导入")+'</div>';
+        const event=i?"完成":"问候";
+        const options=Object.entries(companion.clips).filter(([id])=>companion.available(id))
+          .map(([id,text])=>'<option value="'+id+'"'+(prefs[k+"Clip"]===id?" selected":"")+'>'+text+'</option>').join("");
+        const clip=custom?'<span>本页已导入</span>':options?
+          '<select aria-label="'+event+'原声" data-ely-clip="'+k+'Clip"><option value="auto">自动轮换</option>'+options+'</select>':'<span>未安装</span>';
+        html+='<div class="ely-sample">'+toggle(k,event)+clip+row("listen"+i,"试听")+row((custom?"clear":"import")+i,custom?"还原":"导入")+'</div>';
       }
-      html+=caption(url("welcome")?"《崩坏3》爱莉希雅 · 中文配音 宴宁。导入仅在本页生效。":"在桌面工坊的「声音与问候」获取中文原声，或导入本页音频。")+toggle("effects","水晶提示音")+
+      html+=caption(Object.keys(companion.clips).some(companion.available)?"《崩坏3》爱莉希雅 · 中文配音 宴宁。导入仅在本页生效。":"在桌面工坊的「声音与问候」获取中文原声，或导入本页音频。")+toggle("effects","提示音与纸声")+
+        caption("前台回复结束时响铃。自动完成语音每 10 分钟最多一次。")+
         '<div class="ely-audition">'+row("hello","问候")+row("mark","书签")+row("done","完成")+'</div>'+
         '<label>音量 <input aria-label="音量" type="range" min="0" max="100" value="'+Math.round(100*prefs.volume)+'"><output>'+Math.round(100*prefs.volume)+'%</output></label>';
     }
@@ -184,6 +275,34 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
     note.role="alert"; panel.prepend(note);
     if (!popup.matches(":popover-open")) popup.showPopover();
   }
+  // The visible thread may occupy only part of main (e.g. with a review
+  // pane). Observe only its viewport; a streaming answer must not cause a
+  // continuous re-layout. Write the measured offsets on our own layer.
+  const columnObserver=new ResizeObserver(schedule);
+  let observedColumn;
+  function watchColumn(node) {
+    if (observedColumn===node) return;
+    columnObserver.disconnect();
+    observedColumn=node;
+    if(node)columnObserver.observe(node);
+  }
+  function fitPortrait(area,bar) {
+    if (!area || !portrait.isConnected) return;
+    const col=observedColumn?.getBoundingClientRect() || area;
+    const right=Math.min(area.right,col.right,innerWidth);
+    const width=Math.max(0,right-Math.max(0,area.left,col.left));
+    const split=width < area.width-1;
+    const offsets={
+      "--ely-top":Math.max(0,bar.bottom-area.top,col.top-area.top)+"px",
+      "--ely-right":Math.max(0,area.right-right)+"px",
+      "--ely-column":split ? width+"px" : "100%"
+    };
+    for(const [key,value] of Object.entries(offsets)){
+      if(portrait.style.getPropertyValue(key)!==value)portrait.style.setProperty(key,value);
+    }
+    const narrow=split && width<684;
+    if(portrait.hasAttribute("data-ely-narrow")!==narrow)portrait.toggleAttribute("data-ely-narrow",narrow);
+  }
   function position() {
     placeFrame=0;
     if (!active||destroyed) return;
@@ -192,15 +311,19 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
     const bar=[...document.querySelectorAll("header[data-app-shell-titlebar]")].find(el=>el.offsetWidth);
     if (!bar) {control.hidden=true;return}
     const bounds=bar.getBoundingClientRect();
-    const left=Math.max(105,document.querySelector("main[data-elysia-surface]")?.getBoundingClientRect().left||0);
+    const area=(portrait.parentElement||document.querySelector("main[data-elysia-surface]"))?.getBoundingClientRect();
+    const left=Math.max(105,area?.left||0);
     const rects=[...bar.querySelectorAll('button,a,[role="button"],input,[role="tab"],[data-elysia-bookmarks]')].filter(el=>el.offsetWidth&&el.checkVisibility()).map(el=>el.getBoundingClientRect()).filter(r=>r.bottom>bounds.top&&r.top<bounds.bottom).sort((a,b)=>b.right-a.right);
     const gap=width=>{
       let end=Math.min(innerWidth,bounds.right)-10;
       for (const b of rects) if(b.left<end+6&&b.right>end-width-6)end=b.left-8;
       return end-width>left+6 ? end : 0;
     };
-    const width=focus.hidden?159:193;
+    // Two 30px controls, two 3px gaps, and the 110px labelled button.
+    // Keep four pixels for font rounding and another slot on task pages.
+    const width=180+(focus.hidden?0:33);
     const full=gap(width),small=full||gap(36);
+    fitPortrait(area,bounds);
     control.classList.toggle("ely-mini",!full);
     control.style.right=Math.max(8,innerWidth-(small||bounds.right)+2)+"px";
     control.style.top=Math.round(small?bounds.top+Math.max(3,(bounds.height-30)/2):bounds.bottom+5)+"px";
@@ -258,29 +381,38 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
     }
     if(cmd==="next"){
       subtitle.textContent=labels[++line%labels.length];
+      companion.playChime("paper",false);
       companion.animate(subtitle,[{opacity:0,transform:"translateY(5px)"},{opacity:1,transform:"none"}],260);
       return;
     }
     if(cmd==="letter"){inbox.textContent="重读爱莉的信";companion.showLetter();return}
-    if(cmd==="art"){popup.hidePopover();companion.viewArt(prefs.pic);return}
+    if(cmd==="art"){popup.hidePopover();requestArt();companion.viewArt();return}
     if(cmd==="listen0"||cmd==="listen1"){companion.playVoice(Number(cmd.at(-1)));return}
     if(["hello","done","mark"].includes(cmd)){companion.playChime(cmd);return}
-    if(cmd==="demo"){popup.hidePopover();companion.done();return}
+    if(cmd==="demo"){popup.hidePopover();companion.previewDone();return}
     if(cmd.startsWith("import")){index=Number(cmd.at(-1));localAudio.click();return}
     if(cmd.startsWith("clear")){
-      const k="custom"+cmd.at(-1);companion.hush();URL.revokeObjectURL(urls[k]);delete urls[k];paintPanel();return;
+      const k="custom"+cmd.at(-1);companion.hush();URL.revokeObjectURL(urls[k]);delete urls[k];companion.resetSelection();ensure();paintPanel();return;
     }
-    if(cmd==="light")commit({mode:root.dataset.elyPaper==="ink"?"day":"night"});
+    if(cmd==="light") {
+      commit({mode:root.dataset.elyPaper==="ink"?"day":"night"});
+      companion.playChime("star",false);
+    }
     if(cmd==="focus"||arg==="focus") {
       quiet=!quiet;
       if(prefs.motion===3){quiet=false;commit({motion:1})}else ensure();
     } else if(cmd==="toggle") {
       if (arg==="enabled"){suspend();return}
       commit({[arg]:!prefs[arg]});
+    } else if(cmd==="autoPic" && scene!=="task"){
+      commit({[pictureKey()]:"auto"});
     } else if(Object.hasOwn(choices,cmd)){
       if(cmd==="motion")quiet=false;
-      commit({[cmd]:choices[cmd][Number(arg)],...(cmd==="day"?{mode:"day"}:{})});
+      commit({[cmd==="pic"?pictureKey():cmd]:choices[cmd][Number(arg)],...(cmd==="day"?{mode:"day"}:{})});
     }
+    if(cmd==="pic")companion.playChime("paper",false);
+    if(cmd==="day"||cmd==="mode")companion.playChime("star",false);
+    if(cmd==="toggle"&&arg==="effects")companion.playChime("wax",false);
     if (popup.matches(":popover-open"))paintPanel();
   }
   listen(localAudio,"change",()=>{
@@ -293,11 +425,16 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
       if(destroyed){URL.revokeObjectURL(src);return}
       companion.hush();
       if(urls[k])URL.revokeObjectURL(urls[k]);
-      urls[k]=src;paintPanel();
+      urls[k]=src;companion.resetSelection();ensure();paintPanel();
     };
     probe.src=src;
   });
   for(const n of [control,popup,seal,expand,salutation])listen(n,"click",action);
+  listen(popup,"change",e=>{
+    const field=e.target.dataset.elyClip;
+    if(!["greetClip","finishClip"].includes(field))return;
+    if(e.target.value==="auto" || companion.available(e.target.value))commit({[field]:e.target.value});
+  });
   listen(popup,"input",e=>{
     if(e.target.type!=="range")return;
     commit({volume:Number(e.target.value)/100});
@@ -312,83 +449,170 @@ function createElyDesk({prefs, urls, ensure, cleanup, key}) {
   });
   listen(window,"resize",schedule);
   listen(reduce,"change",ensure);
-  const stopSelector='[data-testid="stop-button"],[aria-label="停止流式传输"],button[aria-label="Stop generating"],button[aria-label="停止生成"],button[aria-label="停止回答"]';
-  listen(document,"click",e=>{if(e.target.closest?.(stopSelector))stopped=true},true);
-  function track(thread, main) {
-    const onTask=thread&&main.dataset.elysiaSurface==="task";
-    const busy=onTask&&[...main.querySelectorAll(stopSelector)].some(el=>el.offsetWidth);
-    if(lastThread!==thread){
-      clearTimeout(doneTimer);lastThread=thread;stopped=false;
-    }else if(onTask&&inProgress&&!busy&&!stopped) {
-      clearTimeout(doneTimer);
-      doneTimer=setTimeout(()=>{
-        if(!thread.isConnected||!thread.clientWidth||inProgress||document.hidden||!document.hasFocus()||
-          main.querySelector('[role="alertdialog"],[data-codex-approval-surface],[data-request-input-activity-root]'))return;
-        const run=[...thread.querySelectorAll("[data-turn-key]")].at(-1);
-        if(!run?.querySelector('[data-markdown-text-style],.markdown')||run.querySelector('[role="alert"]'))return;
-        const editor=main.querySelector('[contenteditable="true"][role="textbox"]');
-        if(editor?.textContent.trim())return;
-        companion.done();
-      },550);
-    }
-    if(!busy)stopped=false;
-    inProgress=!!busy;
-  }
-  function refresh({compact,main,home,homeMode,titleHost,thread,auxiliaryPage}) {
+  const completion = createElyCompletionTracker(listen, companion.done);
+  function refresh({compact,main,home,homeMode,titleHost,thread,dot,auxiliaryPage}) {
     if(!compact||!main) {
       for(const el of [control,popup,portrait,salutation,seal,expand])el.remove();
-      companion.update();lastHome=null;lastThread=null;inProgress=false;
+      watchColumn(null);companion.update();lastHome=null;completion.reset();
       return;
     }
     if(!control.isConnected) document.body.append(control,popup);
-    if(!style.isConnected) document.head.append(style);
+    const previousScene=scene;
+    scene=main.dataset.elysiaSurface || "task";
     control.hidden=false;
     const night=root.dataset.elyPaper==="ink";
-    if (popup.matches(":popover-open") && popup.dataset.paper!==root.dataset.elyPaper) paintPanel();
+    if (popup.matches(":popover-open") && (scene!==previousScene || popup.dataset.paper!==root.dataset.elyPaper)) paintPanel();
     const reading=root.dataset.elyFocus==="1";
     draw(day,night?"sun":"moon");
     draw(sound,prefs.effects||prefs.voice?"voice":"mute");
-    focus.hidden=!thread&&!quiet;
+    focus.hidden=!thread&&!dot&&!quiet;
     focus.setAttribute("aria-pressed",String(reading));
     if(reading)name.textContent!=="专注中"&&(name.textContent="专注中");
     else if(name.textContent!=="始源花海")name.textContent="始源花海";
     const canShow=!reading&&!auxiliaryPage;
-    if(canShow&&(home||thread)){
-      const art=night?(prefs.pic==="letter"?"billet":"nocturne"):prefs.pic;
-      if(portrait.dataset.art!==art){
-        portrait.style.backgroundImage='url("'+url(art)+'")';
+    watchColumn(canShow && !home ? dot || thread : null);
+    if(canShow&&(home||thread||dot)){
+      const art=artKey();
+      requestArt();
+      if(url(art) && portraitSrc!==url(art)){
+        portraitSrc=url(art);
+        portrait.style.setProperty("--ely-art-source",'url("'+portraitSrc+'")');
         portrait.dataset.art=art;
+      }else if(!url(art) && portraitSrc){
+        portraitSrc="";
+        portrait.style.removeProperty("--ely-art-source");
+        delete portrait.dataset.art;
       }
       if(portrait.parentElement!==main)main.prepend(portrait);
     }else portrait.remove();
     const codex=canShow&&home&&homeMode==="codex";
     if(codex&&titleHost) {
+      const chosen=plates[picture()];
+      if (salutation.dataset.pic!==picture()) {
+        salutation.dataset.pic=picture();
+        chapter.textContent="一日花笺　·　"+chosen.name;
+        wording.textContent=chosen.intro;
+        line=0;
+        labels[0]=chosen.line;
+        subtitle.textContent=chosen.line;
+        inbox.textContent="一封来自爱莉的信";
+      }
+      const greeting=companion.voiceLine();
+      if(greetingText.textContent!==greeting)greetingText.textContent=greeting;
       if(salutation.nextElementSibling!==titleHost)titleHost.before(salutation);
     }else salutation.remove();
     if(codex){
       if(seal.parentElement!==main)main.append(seal,expand);
-      if(lastHome!==home&&!home.querySelector('[contenteditable="true"]')?.textContent.trim())companion.greet();
+      if(!lastHome && !document.hidden && document.hasFocus() && root.dataset.dreamPower==="active") {
+        const editor=[...home.querySelectorAll('[contenteditable="true"]')].find(el=>el.clientWidth && el.checkVisibility());
+        if(editor && !elyHasDraft(editor))companion.greet();
+        if(editor)lastHome=home;
+      }
     } else {seal.remove();expand.remove()}
-    lastHome=home;
-    track(thread,main);
+    if(!codex)lastHome=null;
+    completion.track(thread,main);
     companion.update();
     schedule();
   }
   return {
-    palette, refresh, present, mark:companion.mark,
+    palette, refresh, present, supply, mark:companion.mark,
     takeChange(){
-      if (pending) {const x=pending;pending=null;if(openStudio)wake();return x}
-      if (openStudio) {openStudio=false;return "studio"}
+      if (pending) {const x=pending;pending=null;if(openStudio || queued)wake();return x}
+      if (openStudio) {openStudio=false;if (queued)wake();return "studio"}
+      if (queued) {const id=queued;queued="";return "art:"+id}
     },
-    receive(values){Object.assign(prefs,values,pending);ensure();if(popup.matches(":popover-open"))paintPanel()},
+    receive(values){apply({...values,...pending});ensure();if(popup.matches(":popover-open"))paintPanel()},
     reportError,
     destroy(){
       destroyed=true;
-      events.abort();cancelAnimationFrame(placeFrame);clearTimeout(doneTimer);
+      events.abort();columnObserver.disconnect();cancelAnimationFrame(placeFrame);completion.reset();
       companion.destroy();
-      for(const el of [control,popup,portrait,salutation,seal,expand,style])el.remove();
+      if (supplied) URL.revokeObjectURL(urls[supplied]);
+      if (letterFont) document.fonts.delete(letterFont);
+      for(const el of [control,popup,portrait,salutation,seal,expand])el.remove();
       for(const k of ["custom0","custom1"])if(urls[k])URL.revokeObjectURL(urls[k]);
       for(const attr of ["elyPaper","elyStill","elyFocus"])delete root.dataset[attr];
     }
   };
+}
+
+// The native suggestion widget contributes real text even inside an empty
+// paragraph. Ignore only its non-editable hint, never an adjacent draft.
+function elyHasDraft(editor) {
+  if (!editor) return false;
+  if (typeof editor.value === "string") return !!editor.value.trim();
+  if (!editor.textContent.trim()) return false;
+  const hint = '[data-cumberbatch][aria-hidden="true"][contenteditable="false"]';
+  if (!editor.querySelector(hint)) return true;
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.textContent.trim() && !node.parentElement.closest(hint)) return true;
+  }
+  return false;
+}
+
+// Cached threads and their editors stay mounted. Observe transitions on the
+// current turn only, never the presence of text in an already finished turn.
+function createElyCompletionTracker(listen, done) {
+  const stop = '[data-testid="stop-button"],button[aria-label="停止"],button[aria-label="Stop" i],button[aria-label="停止流式传输"],button[aria-label="Stop generating" i],button[aria-label="停止生成"],button[aria-label="停止回答"]';
+  const visible = node => node.clientWidth > 0 && node.checkVisibility();
+  const anyVisible = (node, selector) => [...node.querySelectorAll(selector)].some(visible);
+  const lastTurn = thread => [...thread.querySelectorAll("[data-turn-key]")].at(-1);
+  const final = '[data-final-response="true"],[data-local-conversation-final-assistant] [data-final-response]:not([data-final-response="false"])';
+  let active, timer;
+  function reset() {
+    clearTimeout(timer);
+    active = null;
+  }
+  listen(window, "blur", reset);
+  listen(document, "visibilitychange", reset);
+  listen(document, "click", event => {
+    const target = event.target.closest?.(stop);
+    if (target && active?.thread.contains(target)) {
+      active.stopped = true;
+      clearTimeout(timer);
+    }
+  }, true);
+  function track(thread, main) {
+    if (!thread || main.dataset.elysiaSurface !== "task" || document.hidden || !document.hasFocus()) return reset();
+    const turn = lastTurn(thread);
+    if (!turn) return reset();
+    const key = turn.dataset.turnKey;
+    if (active?.thread !== thread || active.key !== key) {
+      reset();
+      active = {thread, key};
+    }
+    if (active.stopped || active.finished) return;
+    const footer = thread.querySelector("[data-thread-scroll-footer]") || thread;
+    const state = turn.querySelector("[data-talvt-turn-state]")?.dataset.talvtTurnState;
+    if (state === "cancelled") { active.stopped = true; return; }
+    const busy = state === "in_progress" || anyVisible(footer, stop);
+    const complete = !!turn.querySelector(final) || state === "complete";
+    const response = turn.querySelector("[data-response-update-turn],[data-live-response-surface]");
+    if (complete && !active.observed) { active.finished = true; return; }
+    if (busy || (!complete && response)) {
+      active.observed = true;
+      active.legacy = busy && !response && !state && anyVisible(footer, '[data-testid="stop-button"]');
+      return;
+    }
+    // Older hosts provide only a stop button and a finished markdown body.
+    if (!complete && !(active.legacy && turn.querySelector("[data-markdown-text-style],.markdown"))) return;
+    active.finished = true;
+    timer = setTimeout(() => {
+      if (!thread.isConnected || !visible(thread) || document.hidden || !document.hasFocus() ||
+          main.dataset.elysiaSurface !== "task") return;
+      const latest = lastTurn(thread);
+      if (!latest || latest.dataset.turnKey !== key) return;
+      if (complete && !latest.querySelector(final + ',[data-talvt-turn-state="complete"]')) return;
+      // data-request-input-activity-root wraps every normal conversation.
+      // Only actual request controls, approvals or errors block the cue.
+      if (anyVisible(main, '[role="alertdialog"],[data-codex-approval-surface],[data-request-input-submit],[data-request-input-dismiss]') ||
+          anyVisible(thread, stop) || anyVisible(latest, '[role="alert"]')) return;
+      const editor = [...thread.querySelectorAll('[contenteditable="true"][role="textbox"],[data-codex-composer="true"],textarea')].find(visible);
+      if (elyHasDraft(editor)) return;
+      done();
+    }, 550);
+  }
+  return {track, reset};
 }

@@ -52,15 +52,18 @@
     ? previous.lastKnownProductMode
     : "";
   const preparedObjectUrls = [];
-  const dataUrlToObjectUrl = (dataUrl, fallbackMime) => {
-    if (!dataUrl) return null;
-    const comma = dataUrl.indexOf(",");
-    const mime = /^data:([^;,]+)/.exec(dataUrl)?.[1] || fallbackMime;
-    const binary = atob(dataUrl.slice(comma + 1));
+  let letterFont;
+  const decodeAsset = dataUrl => {
+    const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-    const objectUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
-    preparedObjectUrls.push(objectUrl);
+    return bytes;
+  };
+  const dataUrlToObjectUrl = (dataUrl, fallbackMime, preparing = true) => {
+    if (!dataUrl) return null;
+    const mime = /^data:([^;,]+)/.exec(dataUrl)?.[1] || fallbackMime;
+    const objectUrl = URL.createObjectURL(new Blob([decodeAsset(dataUrl)], { type: mime }));
+    if (preparing) preparedObjectUrls.push(objectUrl);
     return objectUrl;
   };
   const extras = {};
@@ -81,7 +84,10 @@
      * state stays intact instead of losing its video and blob-backed artwork.
      */
     artUrl = dataUrlToObjectUrl(artDataUrl, "image/png");
-    for (const [key, source] of Object.entries(pack?.assets || {})) extras[key] = dataUrlToObjectUrl(source);
+    for (const [key, source] of Object.entries(pack?.assets || {})) {
+      if (key === "pinyon") letterFont = new FontFace("ElyLetter", decodeAsset(source));
+      else extras[key] = dataUrlToObjectUrl(source);
+    }
     videoUrl = dataUrlToObjectUrl(videoDataUrl, "video/mp4");
     elysiaWorkRootUrl = dataUrlToObjectUrl(elysiaWorkRootDataUrl, "image/png");
     elysiaChibiUrl = dataUrlToObjectUrl(elysiaChibiDataUrl, "image/png") || elysiaWorkRootUrl;
@@ -1755,20 +1761,29 @@
     if (!root) return;
     const shellMain = findShellMain();
     const productMode = detectProductMode();
-    const homeLayout = shellMain?.querySelector('[class~="group/home-composer-layout"]');
-    // Codex keeps previous conversations mounted but hidden when switching tabs.
-    const thread = shellMain && [...shellMain.querySelectorAll(".thread-scroll-container")]
-      .find(node => node.checkVisibility() && node.clientHeight > 0);
+    // Cached routes, inert previews and call transcripts are not live chats.
+    const visiblePane = node => node.checkVisibility() && node.clientHeight > 0 &&
+      !node.closest('[aria-hidden="true"],[inert]');
+    const dot = shellMain && [...shellMain.querySelectorAll(
+      '.messaging-root.messaging-embedded:not([data-floating]) .thread-pane [data-role="messages-scroll"]'
+    )].find(node => visiblePane(node) && (
+      node.querySelector('article[data-dot-message="true"]') ||
+      [...document.querySelectorAll('[data-orbit-profile-trigger], [data-sidebar-destination^="builtin:orbit:"][aria-current="page"]')].some(visiblePane)
+    ));
+    const homeLayout = dot ? null : shellMain && [...shellMain.querySelectorAll('[class~="group/home-composer-layout"]')]
+      .find(visiblePane);
+    const thread = dot || homeLayout ? null : shellMain && [...shellMain.querySelectorAll(".thread-scroll-container")]
+      .find(node => !node.closest(".messaging-root") && visiblePane(node));
     const recognizedProduct = productMode === "codex" || productMode === "chatgpt";
     const settingsOpen = [...document.querySelectorAll('nav[aria-label="设置"],nav[aria-label="Settings"]')]
       .some(nav => nav.checkVisibility());
-    const pluginCards = settingsOpen && shellMain?.querySelector('a[data-discover][aria-labelledby]');
+    const pluginCards = settingsOpen && shellMain && [...shellMain.querySelectorAll('a[data-discover][aria-labelledby]')].some(visiblePane);
     const customizeOpen = !settingsOpen && [...document.querySelectorAll(
-      '[data-sidebar-destination="builtin:customize"][aria-current="page"]'
+      ':is([data-sidebar-destination="builtin:customize"],[data-sidebar-destination="builtin:skills"])[aria-current="page"]'
     )].some(button => button.checkVisibility());
     const auxiliaryPage = pluginCards || customizeOpen ? "plugins" : settingsOpen ? "settings" : "";
     // Dot also mounts a Codex composer, but its chat has its own surface.
-    const artworkPage = Boolean(recognizedProduct && !auxiliaryPage && (homeLayout || thread));
+    const artworkPage = Boolean(recognizedProduct && !auxiliaryPage && (homeLayout || thread || dot));
     const composer = shellMain?.querySelector('[data-composer-surface-variant]');
     const appearance = root.getAttribute("data-theme");
     const dark = appearance === "dark" || (appearance !== "light" && (composer ?
@@ -1788,7 +1803,7 @@
     const shell = compact ? ((paper ? paper === "ink" : dark) ? "dark" : "light") : IS_CURATED_LIGHT_THEME ? "light" : detectShellMode();
     if (styledSurface && (styledSurface !== shellMain || !compact || !artworkPage)) styledSurface.removeAttribute("data-elysia-surface");
     styledSurface = compact && artworkPage ? shellMain : null;
-    if (styledSurface) setAttribute(styledSurface, "data-elysia-surface", homeLayout ? "home" : "task");
+    if (styledSurface) setAttribute(styledSurface, "data-elysia-surface", dot ? "dot" : homeLayout ? "home" : "task");
     if (auxiliarySurface && (auxiliarySurface !== shellMain || !auxiliaryPage || !compact)) {
       auxiliarySurface.removeAttribute("data-elysia-page");
     }
@@ -1845,7 +1860,7 @@
     const homeIndicator = shellMain?.querySelector('[data-testid="home-icon"]');
     const homeSignal = shellMain?.querySelector('[data-feature="game-source"]') ||
       shellMain?.querySelector('.group\\/home-suggestions');
-    const home = homeIndicator?.closest('[role="main"]') ||
+    const home = dot || thread ? null : homeIndicator?.closest('[role="main"]') ||
       homeSignal?.closest('[role="main"]') ||
       shellMain?.querySelector('[role="main"][class*="home-main-content"]') || homeLayout || null;
     const nativeSuggestions = home?.querySelector('.group\\/home-suggestions') || null;
@@ -1932,7 +1947,7 @@
     dismissChatProjectConflict(home, homeMode);
     ensureDiffShadowStyles();
     ensureFullAccessBanner();
-    desk?.refresh({compact, main:shellMain, home:artworkPage ? homeLayout : null, homeMode, titleHost, thread, auxiliaryPage});
+    desk?.refresh({compact, main:shellMain, home:artworkPage ? homeLayout : null, homeMode, titleHost, thread, dot, auxiliaryPage});
     petOverlayActionBridge?.update?.();
 
     if (!shellMain || !document.body) return;
@@ -2148,7 +2163,8 @@
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["class", "data-theme", "data-appearance", "data-color-mode", "data-reduced-motion"],
+    attributeFilter: ["class", "data-theme", "data-appearance", "data-color-mode", "data-reduced-motion",
+      "data-final-response", "data-talvt-turn-state", "aria-label", "inert", "aria-hidden", "aria-current", "data-dot-message", "data-orbit-profile-trigger"],
   };
   let observerConnected = false;
   const observePage = () => {
@@ -2302,7 +2318,8 @@
   } catch {}
 
   if (pack && !quickWindow) desk = createElyDesk({
-    prefs:pack.prefs, urls:{...extras,back:artUrl}, ensure, cleanup, key:STATE_KEY
+    prefs:pack.prefs, bank:pack.audio, letterFont, urls:{...extras,back:artUrl}, ensure, cleanup, key:STATE_KEY,
+    loadPortrait: source => dataUrlToObjectUrl(source, "image/png", false)
   });
   window[STATE_KEY] = {
     desk, extras,

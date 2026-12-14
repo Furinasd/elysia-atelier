@@ -31,6 +31,8 @@ done
 required_files=(
   "AGENTS.md"
   "PROJECT_STATUS.md"
+  "Sources/Album.swift"
+  "Engine/assets/album/index.html"
   "Info.plist"
   "build-app.sh"
   "Engine/assets/theme.css"
@@ -53,14 +55,46 @@ if [ -z "$NODE_BIN" ] && [ -x "/Applications/ChatGPT.app/Contents/Resources/cua_
 fi
 [ -n "$NODE_BIN" ] || { echo "Node.js runtime not found" >&2; exit 1; }
 
+"$NODE_BIN" --test "$REPO_ROOT/Tests/audio.mjs" "$REPO_ROOT/Tests/completion.mjs"
 cmp "$REPO_ROOT/Engine/assets/theme.css" "$REPO_ROOT/Engine/assets/dream-skin.css"
-for file in "$REPO_ROOT"/Engine/assets/*.js "$REPO_ROOT"/Engine/scripts/*.mjs; do
+for file in "$REPO_ROOT"/Engine/assets/*.js "$REPO_ROOT"/Engine/assets/album/*.js "$REPO_ROOT"/Engine/scripts/*.mjs; do
   "$NODE_BIN" --check "$file"
 done
 for file in "$REPO_ROOT"/Engine/scripts/*.sh "$REPO_ROOT"/{build-app,setup-signing}.sh; do
   bash -n "$file"
 done
 (cd "$REPO_ROOT" && /usr/bin/shasum -a 256 -c assets.sha256 >/dev/null)
+(
+  cd "$REPO_ROOT"
+  for file in Engine/assets/album/*; do
+    grep -F "  $file" assets.sha256 >/dev/null || { echo "Missing album resource: $file" >&2; exit 1; }
+  done
+  "$NODE_BIN" --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import {defaults, validated, pictures, nightPictures, voices} from './Engine/scripts/elysia-settings.mjs';
+import {existsSync} from 'node:fs';
+const {greetClip, finishClip, homePic, dotPic, ...legacy} = defaults;
+assert.deepEqual(validated(legacy), defaults);
+assert.equal(new Set(voices).size, 16);
+assert.equal(new Set(pictures).size, 7);
+for (const pic of pictures) {
+  assert.equal(validated({...legacy, pic}).pic, pic);
+  assert.deepEqual(validated({...legacy, homePic:pic, dotPic:pic}), {...defaults, homePic:pic, dotPic:pic});
+  for (const id of new Set([pic, nightPictures[pic] ?? pic])) {
+    assert.ok(existsSync('Engine/assets/theme-art/elysia-v5-' + id + '.png'), id);
+  }
+}
+for (const id of voices) {
+  const result = validated({...legacy, greetClip:id, finishClip:id});
+  assert.equal(result.greetClip, id);
+  assert.equal(result.finishClip, id);
+}
+for (const patch of [{pic:'../cat'}, {homePic:'billet'}, {dotPic:'../cat'}, {mode:'blue'}, {volume:-1}, {volume:1.1},
+                     {greetClip:'no-file'}, {finishClip:'../test'}, {motion:4}]) {
+  assert.throws(() => validated({...legacy, ...patch}));
+}
+JS
+)
 if /usr/bin/grep -F '.group\\\\/' "$REPO_ROOT/Engine/assets/renderer-inject.js" >/dev/null; then
   echo "Renderer contains a double-escaped slash class selector that will fail in querySelector." >&2
   exit 1

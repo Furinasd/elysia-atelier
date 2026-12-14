@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hans"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>一日花笺 · Elysia Atelier 5.2</title><link rel="stylesheet" href="./style.css">
+</head><body>
+<div id="studio" hidden>
+<header>
+ <button class="brand" data-act="open" title="重播开屏" aria-label="花笺，重播开屏"><span id="logo"></span><b>花笺</b><i>Elysia Atelier</i></button>
+ <nav aria-label="花笺"><button data-act="home" class="active">一日画集</button><button data-act="sounds">悄悄话</button><button data-act="collection">花笺收藏</button><button data-act="settings">启动设置</button></nav>
+ <div id="tools"></div>
+</header>
+<main>
+ <section id="stage" aria-label="画稿">
+  <div id="paint"></div>
+  <div id="orbit" aria-hidden="true"></div>
+  <div class="artTools"></div>
+ </section>
+ <section id="words">
+  <div id="copy" aria-live="polite"></div>
+  <div id="actions"></div>
+  <div id="shelf">
+   <div class="shelfTop"><span id="counter"></span><div class="rule"></div><button data-act="prev" aria-label="上一幅"></button><button data-act="next" aria-label="下一幅"></button></div>
+   <div id="thumbnails"></div>
+  </div>
+ </section>
+ <div id="dust" aria-hidden="true"></div>
+</main>
+<footer><div id="status" role="status"></div><button data-act="pause">暂停美化</button><button data-act="apply" class="primary">应用并打开 Codex</button></footer>
+</div>
+<dialog id="panel"></dialog>
+<div id="splash" hidden></div>
+<div id="notice" role="status"></div>
+<script src="./icons.js"></script>
+<script src="./seal.js"></script>
+<script src="./album.js"></script>
+</body></html>
