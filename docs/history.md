@@ -28,32 +28,35 @@
 
 </details>
 
+4.0.1 和 5.2.5 的本机构建分别记录于 12 月 1 日和 12 月 13 日，均在次日发布。0.9.0 发布后还在本机修复了 Dot 消息气泡重复绘制的问题，版本号没有变化。查阅发布时的源码请以发行页标签为准。
+
 ### 开发版本与留存范围
 
-下表按项目追溯开发过程。这些版本没有单独发布到两个仓库的 Releases。标为「本机包」的版本有可核对的应用副本，已公开的源码和说明可从表中查阅。旧版的验收结论仅适用于当时的客户端和系统。
+下表的构建日期取自 2026 年的本机日志，按北京时间列出。这些版本没有单独发布到两个仓库的 Releases。标为「本机包」的版本有可核对的应用副本，已公开的源码和说明可从表中查阅。旧版的验收结论仅适用于当时的客户端和系统。
 
-| 花笺 | 构建 | 改动与记录 | 留存 |
-| --- | --- | --- | --- |
-| 5.2.4 | 67 | [新聊天、伙伴聊天与对话分开选图](5.2.4-场景验收.md) | 本机包 |
-| 5.2.3 | 66 | [问候和收笔分组轮换，调整响度](5.2.3-声音验收.md) | 本机包 |
-| 5.2.2 | 65 | [人物与整栏纸色融合](../PROJECT_STATUS.md#522--构建-65--本地体验) | 本机包 |
-| 5.2.1 | 64 | [按对话区尺寸放大人物](../PROJECT_STATUS.md#521--构建-64--本地体验) | 本机包 |
-| 5.2.0 | 63 | [一日花笺、开屏与共享草稿](../PROJECT_STATUS.md#520--构建-63--本地体验) | 本机包，保留两次构建 |
+| 花笺 | 构建 | 日期 | 改动与记录 | 留存 |
+| --- | --- | --- | --- | --- |
+| 5.2.4 | 67 | 12-13 | [新聊天、伙伴聊天与对话分开选图](5.2.4-场景验收.md) | 本机包 |
+| 5.2.3 | 66 | 12-13 | [问候和收笔分组轮换，调整响度](5.2.3-声音验收.md) | 本机包 |
+| 5.2.2 | 65 | 12-13 | [人物与整栏纸色融合](../PROJECT_STATUS.md#522--构建-65--本地体验) | 本机包 |
+| 5.2.1 | 64 | 12-13 | [按对话区尺寸放大人物](../PROJECT_STATUS.md#521--构建-64--本地体验) | 本机包 |
+| 5.2.0 | 63 | 12-13 | [一日花笺、开屏与共享草稿](../PROJECT_STATUS.md#520--构建-63--本地体验) | 本机包，保留两次构建 |
 
-| Elysia Codex | 构建 | 改动与记录 | 留存 |
-| --- | --- | --- | --- |
-| 5.0.2 | 62 | [推理档位滑块修复](https://github.com/Furinasd/elysia-codex/pull/6)随花笺 5.1.0 交付 | 本机包、旧库草稿 PR |
-| 5.0.0 | 60 | 两套日间纸色、夜间纸色与日夜画稿 | 本机包、[旧库记录](https://github.com/Furinasd/elysia-codex/blob/main/PROJECT_STATUS.md) |
-| 4.0.2 | 59 | [由官方客户端承担自身的系统权限请求](https://github.com/Furinasd/elysia-codex/commit/b8b50da364858c380c6f9e771c2f613a94f6e7a1) | 本机包、源码 |
-| 4.0.0 | 57 | [侧栏适配与减少动态效果](https://github.com/Furinasd/elysia-codex/commit/3a2864473e73fff906c18640eef2a20b9be79a15) | 源码 |
-| 3.0.3 | 56 | 滚动停止后更新桌宠避让位置 | [旧库记录](https://github.com/Furinasd/elysia-codex/blob/main/PROJECT_STATUS.md) |
-| 3.0.2 | 55 | [统一摘要面板与书签菜单](https://github.com/Furinasd/elysia-codex/commit/54ca28085dd8cba51c6537b2f7b78eb2c537f1e1) | 源码 |
-| 3.0.1 | 54 | 调整书签挂载位置与终端渲染 | [旧库记录](https://github.com/Furinasd/elysia-codex/blob/main/PROJECT_STATUS.md) |
-| 3.0.0 | 53 | 始源花海第三版的初次窗口验证 | 本机记录 |
-| 0.9.3 | 52 | 工坊与启动入口联合验证 | 本机记录 |
-| 0.9.1 | 待核实 | 直边侧栏与选中反馈 | [旧库记录](https://github.com/Furinasd/elysia-codex/blob/main/PROJECT_STATUS.md) |
+| Elysia Codex | 构建 | 日期 | 改动与记录 | 留存 |
+| --- | --- | --- | --- | --- |
+| 5.0.2 | 62 | 12-12 | [推理档位滑块修复](https://github.com/Furinasd/elysia-codex/pull/6)随花笺 5.1.0 交付 | 本机包、旧库草稿 PR |
+| 5.0.0 | 60 | 12-12 | 两套日间纸色、夜间纸色与日夜画稿 | 本机包、[旧库记录](https://github.com/Furinasd/elysia-codex/blob/9c0d674f9413221a1beb56d503e679d340f9da2d/PROJECT_STATUS.md#L14) |
+| 4.0.2 | 59 | 12-12 | [由官方客户端承担自身的系统权限请求](https://github.com/Furinasd/elysia-codex/commit/b8b50da364858c380c6f9e771c2f613a94f6e7a1) | 本机包、源码 |
+| 4.0.0 | 57 | 11-29 | [侧栏适配与减少动态效果](https://github.com/Furinasd/elysia-codex/commit/3a2864473e73fff906c18640eef2a20b9be79a15) | 源码 |
+| 3.0.3 | 56 | 11-28 | 滚动停止后更新桌宠避让位置 | [旧库记录](https://github.com/Furinasd/elysia-codex/blob/9c0d674f9413221a1beb56d503e679d340f9da2d/PROJECT_STATUS.md#L38) |
+| 3.0.2 | 55 | 11-23 | [统一摘要面板与书签菜单](https://github.com/Furinasd/elysia-codex/commit/54ca28085dd8cba51c6537b2f7b78eb2c537f1e1) | 源码 |
+| 3.0.1 | 54 | 11-23 | 调整书签挂载位置与终端渲染 | [旧库记录](https://github.com/Furinasd/elysia-codex/blob/9c0d674f9413221a1beb56d503e679d340f9da2d/PROJECT_STATUS.md#L30) |
+| 3.0.0 | 53 | 11-23 | 任务背景和顶栏、侧栏渐变联调 | 本机记录 |
+| 0.9.3 | 52 | 11-23 | 修复侧栏重复选中边框，复核工坊与启动入口 | 本机记录 |
+| 0.9.2 | 51 | 11-23 | 时间戳与活动文字下方增加局部衬色 | 本机安装与会话记录 |
+| 0.9.1 | 50 | 11-20 | 直边侧栏与选中反馈 | [旧库记录](https://github.com/Furinasd/elysia-codex/blob/9c0d674f9413221a1beb56d503e679d340f9da2d/PROJECT_STATUS.md#L24) |
 
-早期的本机适配包沿用小小GPT美化工坊 0.8.5（构建 48）的版本号。上游来源与许可见[第三方声明](../THIRD_PARTY_NOTICES.md)。
+11 月 19 日的本机适配包沿用小小GPT美化工坊 0.8.5（构建 48）的版本号。上游来源与许可见[第三方声明](../THIRD_PARTY_NOTICES.md)。
 
 ## 从旧工坊迁入花笺的改动
 
