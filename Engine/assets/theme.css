@@ -7673,11 +7673,11 @@ html[data-elysia-palette="dark"] main[data-elysia-surface="home"] {
 [data-elysia-palette] [data-elysia-surface="task"] .thread-scroll-container > [class*="footer-"]::after {
   background: transparent;
 }
-[data-elysia-palette="dark"] [data-elysia-surface] :is(pre,table):not(:where(.messaging-root *)) {
+[data-elysia-palette="dark"] [data-elysia-surface] :is(pre,table):not(:where(.messaging-root *,[data-code-block],[data-code-block] *,[data-code-block-source],[data-code-block-source] *)) {
   background-color: #302b3b;
   border-color: var(--night-rim);
 }
-[data-elysia-palette="dark"] [data-elysia-surface] :is(th, :not(pre) > code):not(:where(.messaging-root *)) {
+[data-elysia-palette="dark"] [data-elysia-surface] :is(th, :not(pre) > code):not(:where(.messaging-root *,[data-code-block],[data-code-block] *,[data-code-block-source],[data-code-block-source] *)) {
   background-color: #41364c;
   color: #f7deee;
 }
@@ -8335,6 +8335,36 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
     color: var(--ely-text);
     box-shadow: inset -1px 0 var(--ely-rule);
   }
+  & aside.app-shell-left-panel button .text-emphasis.font-openai-sans { color:var(--ely-ink); }
+  /* A new tab can live on light stationery inside a dark native client.
+     Its chrome draws from both viewer and composer colours. Keep those
+     local to the address control so editors, diffs and terminals stay native. */
+  & :is(
+    [data-menu-overlay-surface]:has([data-browser-sidebar-address-input]),
+    [data-app-shell-focus-area="right-panel"] [class*="--color-background-viewer-control:"][class*="--viewer-control-height:"]
+  ) {
+    --color-background-composer-surface:var(--ely-field);
+    --color-surface-elevated-secondary:var(--ely-field);
+    --color-background-viewer-control:var(--ely-field);
+    --color-text:var(--ely-ink);
+    --color-text-primary:var(--ely-ink);
+    --color-text-secondary:var(--ely-text);
+    --color-text-tertiary:var(--ely-sub);
+    --color-token-icon-foreground:var(--ely-text);
+    --color-token-input-foreground:var(--ely-ink);
+    --color-token-input-placeholder-foreground:var(--ely-sub);
+    background:var(--ely-field);
+    color:var(--ely-ink);
+    box-shadow:0 0 0 1px var(--ely-edge),0 4px 16px var(--ely-shadow);
+    &:focus-within {box-shadow:0 0 0 1.5px var(--ely-tone),0 5px 18px var(--ely-shadow)}
+    & :is(input,[data-browser-sidebar-address-input]) {
+      color:var(--ely-ink);
+      background-color:transparent;
+      caret-color:var(--ely-tone);
+      &::placeholder {color:var(--ely-sub);opacity:1}
+    }
+    & svg {color:var(--ely-text)}
+  }
   & aside.app-shell-left-panel [class~="@container/navigation-header"] > button:first-of-type {
     color: var(--ely-ink);
     background: transparent;
@@ -8372,6 +8402,29 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
   & [data-dream-copy-role$="-heading"]::after { content: none; }
   & [data-elysia-surface="home"] [data-composer-utility-rail][data-composer-rail-item],
   & [data-app-shell-tab-strip-controller] { background: var(--ely-paper); }
+
+  /* Right-hand tabs sit inside the title bar in recent clients. A second
+     opaque page underneath its pale icons makes the entire label disappear. */
+  & header[data-app-shell-titlebar] [data-app-shell-tab-strip-controller] {
+    --color-surface:transparent;
+    --color-surface-canvas:transparent;
+    --color-surface-secondary:var(--ely-soft);
+    --color-text-primary:var(--ely-ink);
+    --color-text-secondary:var(--ely-text);
+    --color-text-tertiary:var(--ely-sub);
+    --color-token-icon-foreground:var(--ely-text);
+    background:transparent;
+    color:var(--ely-text);
+    & :is([role=tab],[data-app-shell-tab-id]) {
+      color:var(--ely-text);
+      background:transparent;
+      &:is([aria-selected=true],[data-state=active],:hover) {
+        color:var(--ely-ink);
+        background:var(--ely-soft);
+        box-shadow:inset 0 -2px var(--ely-tone);
+      }
+    }
+  }
 
   /* Keep the sticky footer and its hit region untouched. Recent clients paint
      a second surface via CSS variables on the inner composer. */
@@ -8458,7 +8511,11 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
         & :is(table, th, td, tr) { background-color: transparent; border-color: var(--ely-rule); }
         & th { background-color: color-mix(in srgb,var(--ely-soft) 44%,transparent); }
         & td { color: var(--ely-ink); }
-        & :not(pre) > code { color: var(--ely-strong); background-color: var(--ely-tint); }
+        /* CodeSurface carries its own syntax palette and background, even
+           when the native source is a div instead of a pre element. */
+        & :not(pre) > code:not([data-code-block],[data-code-block] *,[data-code-block-source],[data-code-block-source] *) {
+          color:var(--ely-strong);background-color:var(--ely-tint);
+        }
         & a { color: var(--ely-tone); }
       }
     }
@@ -8466,7 +8523,7 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
 
   /* Radix gives the host summary panel a transparent positioning wrapper. */
   & :is([role="menu"], [role="listbox"], [role="tooltip"],
-        [role="dialog"]:not(:has([data-pip-obstacle="thread-summary-panel-popover"],[data-summary-panel-variant="summary"])),
+        [role="dialog"]:not(.ely-letter):not(:has([data-pip-obstacle="thread-summary-panel-popover"],[data-summary-panel-variant="summary"])),
         [data-summary-panel-variant="summary"], [data-elysia-bookmark-menu]:popover-open) {
     --color-surface: var(--ely-field);
     --color-token-menu-background: var(--ely-field);
@@ -8576,7 +8633,20 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
     & .ely-head b{letter-spacing:.1em}
     & .ely-head button{margin-left:auto}
     & .ely-head::before{content:"✧";display:inline-block;color:var(--ely-tone);font-size:18px}
-    & .ely-tabs button{flex:1}
+    & .ely-tabs button{flex:auto;white-space:nowrap;min-width:0}
+    & .ely-usage{padding-block:6px 0;font-variant-numeric:tabular-nums;color:var(--ely-ink)}
+    & .ely-usage-top,& .ely-usage-period{display:flex;align-items:baseline;justify-content:space-between;gap:5px;flex-wrap:wrap}
+    & .ely-usage-top{font-size:14px;font-weight:600}
+    & .ely-usage-top span+span,& .ely-usage-period span,& .ely-usage-turn span{font:12px/1.5 system-ui;color:var(--ely-sub)}
+    & .ely-usage-number{font:600 33px/1.3 var(--ely-serif);color:var(--ely-tone);margin-block:3px 14px;overflow-wrap:anywhere}
+    & .ely-usage-period{font:13px/1.6 system-ui}
+    & .ely-usage-period b{font-weight:500}
+    & .ely-usage-meter{overflow:hidden;background:var(--ely-rule);height:5px;border-radius:4px;margin:5px 0 13px}
+    & .ely-usage-meter i{display:block;height:100%;background:var(--ely-tone);border-radius:inherit}
+    & .ely-usage-label{margin:18px 0 6px;padding-top:12px;border-top:1px solid var(--ely-rule);font:600 14px/1.5 system-ui}
+    & .ely-usage-turn{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:15px}
+    & .ely-usage-turn strong{display:block;font:600 16px/1.6 system-ui;overflow-wrap:anywhere}
+    @media(max-width:390px){& .ely-tabs{gap:2px}& .ely-tabs button{font-size:12px;padding-inline:2px}}
     & .ely-group button{min-width:0}
     & .ely-picks button{min-width:0}
     & .ely-picks button[aria-pressed=true]{box-shadow:0 0 0 1px var(--ely-tone)}
@@ -8657,7 +8727,7 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
   & .ely-hello button svg{width:22px;stroke-width:2}
   &[data-ely-playing="0"] .ely-hello button {background:var(--ely-tone);color:var(--ely-on)}
   & :is(#ely-controls,.ely-greeting) button[data-ely-action=next]{font:400 clamp(13px,1.05vw,18px)/1.6 system-ui;color:var(--ely-sub);margin-top:7px;padding:0}
-  & main[data-elysia-surface=home] [class~="group/home-composer-layout"]:has(.ely-greeting) {
+  & main[data-elysia-surface=home] .group\/home-composer-layout:has(.ely-greeting) {
     max-width:max(49%,min(100%,442px));margin-left:clamp(0px,calc(100% - 442px),5.1%);padding-block:48px 9vh;justify-content:safe center;overflow-y:auto;scrollbar-width:thin;
     & [class^=Greeting-]{flex:0 0 auto;min-height:0;padding:0 0 12px;align-items:center}
     & [class^=Greeting-] >div>div{padding-inline:18px;flex-direction:column;gap:0}
@@ -8672,7 +8742,9 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
     & [data-feature="game-source"] button {max-width:17em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
     & [class^=Greeting-] [class~="gap-6"] {gap:6px}
     & [class^=ComposerRegion-]{flex:0 0 auto;min-height:0;padding-top:0;margin-top:0}
-    & [class^=ComposerRegion-] > :has(> [data-home-ambient-suggestions]) {margin-top:0!important}
+    /* The suggestions' parent is already inside the active home layout.
+       A [class^] ancestor here invalidated an entire chat on class changes. */
+    & :has(> [data-home-ambient-suggestions]) {margin-top:0!important}
     & [class^=ComposerPosition-]{margin:0}
     & [class^=ComposerChrome-]{padding:0 0 16px}
     & [data-elysia-capabilities][data-mode=codex]{display:flex;gap:clamp(10px,1.6vw,26px);justify-content:flex-start;margin:0 18px;align-items:center;flex-wrap:wrap}
@@ -8689,7 +8761,7 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
     --ely-vignette:clamp(112px,38vh - 90px,272px);
   }
   @container ely-home (max-width: 720px) {
-    & main[data-elysia-surface=home] [class~="group/home-composer-layout"]:has(.ely-greeting){
+    & main[data-elysia-surface=home] .group\/home-composer-layout:has(.ely-greeting){
       margin:auto;max-width:min(515px,100%);padding-block:calc(50px + var(--ely-vignette)) 24px;
     }
     & main>[data-ely-action=letter]{left:auto;right:12px;bottom:auto;top:45px}
@@ -8708,12 +8780,12 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
     &:disabled {color:var(--ely-sub)}
   }
   & aside.app-shell-left-panel :is([data-app-action-sidebar-thread-row],.sidebar-item) :is(span,.text-default){color:inherit}
-  & aside.app-shell-left-panel :is([class*="section-toggle"],[class*="section-toggle"] span) {color:var(--ely-sub)}
+  & aside.app-shell-left-panel [class*="section-toggle"] {color:var(--ely-sub)}
   @media (max-height:585px){
     & .ely-address{display:none}
-    & main[data-elysia-surface=home] [class~="group/home-composer-layout"]:has(.ely-greeting){padding-block:48px 54px}
+    & main[data-elysia-surface=home] .group\/home-composer-layout:has(.ely-greeting){padding-block:48px 54px}
     @container ely-home (max-width:720px) {
-      & main[data-elysia-surface=home] [class~="group/home-composer-layout"]:has(.ely-greeting){padding-bottom:14px}
+      & main[data-elysia-surface=home] .group\/home-composer-layout:has(.ely-greeting){padding-bottom:14px}
     }
   }
 }
@@ -8890,6 +8962,15 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
   height: 100%;
   object-fit: contain;
 }
+:root[data-ely-paper] :is(.ely-letter-art,.ely-print):not([src]) {visibility:hidden}
+:root[data-ely-paper] .ely-print-state:not([hidden]) {
+  position:absolute;
+  inset:50% 0 auto;
+  color:var(--ely-sub);
+  text-align:center;
+  font:500 17px/1.6 var(--ely-serif);
+}
+:root[data-ely-paper] .ely-print-actions .ely-save-print:not([href]) {display:none}
 :root[data-ely-paper] .ely-print-actions {
   position: absolute;
   right: 22px;
@@ -8980,7 +9061,8 @@ html[data-dream-theme="elysia-origin"][data-ely-paper] {
 /* The entire visible thread is one sheet of paper. The footer and the messages
    share a reading edge. Moving the portrait never reflows the text. */
 html:root[data-dream-theme=elysia-origin][data-ely-paper] {
-  & main[data-elysia-surface=task] {container:ely-task / inline-size}
+  & main[data-elysia-surface=task] {container:ely-task / inline-size;--ely-wash:.24}
+  &[data-ely-paper=ink] main[data-elysia-surface=task] {--ely-wash:.37}
   & main[data-elysia-surface=task] .thread-scroll-container {
     --ely-reserve:clamp(0px,min(100% / 3,100% - 480px),540px);
   }
@@ -9063,7 +9145,7 @@ html:root[data-dream-theme=elysia-origin][data-ely-paper] {
     --ely-light:#ffe9f2;--ely-halo:#fce1ef;
   }
   &[data-ely-paper=ink] main[data-elysia-surface]>.ely-portrait {
-    --ely-light:#482033;--ely-halo:#401b2b;--ely-blend:lighten;
+    --ely-light:#592943;--ely-halo:#43203a;--ely-blend:lighten;
   }
   /* For unpaired art, keep the face and hands opaque. Only use the source
      luminance outside the figure, to lose white paper or the unlit sky. */
@@ -9135,7 +9217,7 @@ html:root[data-dream-theme=elysia-origin][data-ely-paper] {
     &:not(:has(.ely-greeting))>.ely-portrait {opacity:.1}
   }
   @container ely-home (720px < width < 890px) {
-    & main[data-elysia-surface=home] [class~="group/home-composer-layout"]:has(.ely-greeting){
+    & main[data-elysia-surface=home] .group\/home-composer-layout:has(.ely-greeting){
       margin-left:clamp(2%,17% - 106px,5.1%);max-width:clamp(408px,24% + 234px,442px)
     }
   }
@@ -9226,10 +9308,10 @@ html:root[data-dream-theme=elysia-origin][data-ely-paper] {
     }
   }
   & main[data-elysia-surface=task]>.ely-portrait[data-ely-narrow] {
-    opacity:calc(.19 - .19 * var(--ely-reading-opacity));--ely-watermark-space:52cqw;--ely-origin:none
+    opacity:calc(var(--ely-wash) * (1 - var(--ely-reading-opacity)));--ely-watermark-space:52cqw;--ely-origin:none
   }
   @container ely-task (width < 684px) {
-    & main[data-elysia-surface=task]>.ely-portrait {opacity:calc(.19 - .19 * var(--ely-reading-opacity));--ely-watermark-space:52cqw;--ely-origin:none}
+    & main[data-elysia-surface=task]>.ely-portrait {opacity:calc(var(--ely-wash) * (1 - var(--ely-reading-opacity)));--ely-watermark-space:52cqw;--ely-origin:none}
   }
 }
 html:root[data-dream-theme=elysia-origin][data-ely-paper=wine] {
@@ -9244,6 +9326,12 @@ html:root[data-dream-theme=elysia-origin][data-ely-paper=wine] {
     --color-background-secondary-ghost-hover:var(--ely-tint);
     --color-background-primary-ghost-hover:var(--ely-tint);
   }
+  /* Match both stops to the wine title bar. The paper card is nearly
+     white, so inheriting it would wash out the first letters on this crest. */
+  & #ely-controls [data-ely-action=menu] {
+    --ely-card:#612039;--ely-tint:#77223f;--ely-soft:#91364e;
+    --ely-tone:#ffecda;--ely-gilt:#ecb586;--ely-rule:#ad556a;
+  }
   & [data-elysia-bookmark-menu] {
     --ely-text:#544744;--ely-ink:#332622;--ely-tone:#8c263a;--ely-rule:#dfd5c6;
     --ely-sub:#73635a;--ely-soft:#f1e2d9;--ely-tint:#fcf3ed;
@@ -9252,13 +9340,50 @@ html:root[data-dream-theme=elysia-origin][data-ely-paper=wine] {
     & button:hover {background:var(--ely-soft);color:var(--ely-tone)}
   }
   & header[data-app-shell-titlebar] {
+    /* Native tabs paint a second translucent layer underneath their button. */
+    & [data-app-shell-tab-strip-controller] { --ely-soft:#702039; }
     background:linear-gradient(105deg,#641d31,#812b40 53%,#6b1e32);
     box-shadow:inset 0 -1px #471326;
     & :is(button,[role=button]):not([data-elysia-bookmark-menu] *):hover {background:var(--ely-soft);color:var(--ely-ink)}
   }
 }
 html:root[data-dream-theme=elysia-origin][data-ely-paper=blush] header[data-app-shell-titlebar] {background:#fcf2f5;box-shadow:inset 0 -1px var(--ely-rule)}
-html:root[data-dream-theme=elysia-origin][data-ely-paper=ink] header[data-app-shell-titlebar] {background:#251824;box-shadow:inset 0 -1px var(--ely-rule)}
+/* In a light host the code component declares its own light scheme. Use
+   the native light-dark() syntax tokens rather than recolouring token spans.
+   Older hosts without these tokens retain their complete native code surface. */
+@supports (color:light-dark(black,white)) {
+  @container style(--color-codex-syntax-keyword) {
+    html:root[data-dream-theme=elysia-origin][data-ely-paper=ink][data-theme=light]
+      main[data-elysia-surface=task] [data-code-block][data-theme=light]:has([data-code-block-source] code) {
+      color-scheme:dark;
+      --codeblock-background-color:#2b2033;
+      --color-text-default:#dfdfdf;
+      --color-text-secondary:var(--ely-text);
+      --color-text-tertiary:var(--ely-sub);
+      --color-border-subtle:var(--ely-rule);
+      background-color:var(--codeblock-background-color);
+      border-color:var(--ely-rule);
+      color:var(--color-text-default);
+      & > [data-markdown-copy] {
+        color:var(--color-text-default);
+        background-color:var(--codeblock-background-color);
+        /* The host's toolbar buttons resolve their own light text utility.
+           Keep the copy and wrap controls visible on the dark code header. */
+        & :is(button,[role=button]) {
+          color:var(--color-text-default);
+          --color-text-toolbar-action:var(--color-text-default);
+          &:is(:hover,:focus-visible,[aria-pressed=true]) {background-color:#52384f;color:var(--ely-ink)}
+          & svg {color:inherit}
+        }
+      }
+    }
+  }
+}
+html:root[data-dream-theme=elysia-origin][data-ely-paper=ink] header[data-app-shell-titlebar] {
+  background:linear-gradient(106deg,#21162b,#462238 54%,#2f192f);
+  box-shadow:inset 0 -1px #d898924a;
+  --ely-soft:#60344c;
+}
 
 /* Atelier transitions stay local to the illustration and workshop. */
 @media (prefers-reduced-motion:no-preference) {
@@ -9287,5 +9412,451 @@ html:root[data-dream-theme=elysia-origin][data-ely-paper=ink] header[data-app-sh
     & #ely-controls [data-ely-action=menu] svg{transition:transform .32s cubic-bezier(.2,.8,.2,1)}
     & #ely-controls [data-ely-action=menu][aria-expanded=true] svg:first-child{transform:rotate(60deg)}
     & #ely-controls [data-ely-action=menu][aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+  }
+}
+/* 花笺 6.0 · A single pressed crystal opens a small, non-modal palette.
+   No skin surface participates in the host's editor or toolbar layout. */
+:root[data-ely-paper] {
+  --ely-letter-rose:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 300' fill='none'%3E\
+      %3Cdefs%3E\
+      %3ClinearGradient id='silk' x1='0' x2='.98' y1='1' y2='.2'%3E%3Cstop stop-color='%23ca7088' stop-opacity='0'/%3E%3Cstop offset='.56' stop-color='%23f0809c'/%3E%3Cstop offset='1' stop-color='%23ffd598'/%3E%3C/linearGradient%3E\
+      %3ClinearGradient id='petal' x1='0' x2='.95' y1='.9' y2='0'%3E%3Cstop stop-color='%2377153b'/%3E%3Cstop offset='.54' stop-color='%23dc598a'/%3E%3Cstop offset='1' stop-color='%23ffccc0'/%3E%3C/linearGradient%3E\
+      %3Cg id='bud'%3E\
+      %3Cpath d='M-1 1 Q-17-13 -7-25 L0-36 8-25 Q17-12 0 1Z' fill='url(%23petal)' stroke='%23fabca0' stroke-width='.7'/%3E\
+      %3Cpath d='M0 0 -7-23 0-16 7-23 0 0Z' fill='%23f888aa'/%3E%3Cpath d='M-7-23 0-36 0-16Z' fill='%23ffdec1'/%3E\
+      %3Cpath d='M-1 2 -7-23 M7-23 0-16 0-33' stroke='%23ffe2af' stroke-width='.6'/%3E\
+      %3C/g%3E\
+      %3Cg id='rose'%3E\
+      %3Cuse href='%23bud' transform='rotate(0)'/%3E%3Cuse href='%23bud' transform='rotate(60)'/%3E%3Cuse href='%23bud' transform='rotate(120)'/%3E%3Cuse href='%23bud' transform='rotate(180)'/%3E%3Cuse href='%23bud' transform='rotate(240)'/%3E%3Cuse href='%23bud' transform='rotate(300)'/%3E\
+      %3Cpath fill='%23ffcb8c' d='M-11 0 -2-3 0-13 2-3 11 0 2 3 0 13 -2 3Z'/%3E\
+      %3Cpath fill='%23fff3d6' d='M0-7 3 0 0 7 -3 0Z'/%3E\
+      %3C/g%3E\
+      %3Cpath id='star' d='M-6 0Q0 -1 0 -12Q0 -1 6 0Q0 1 0 12Q0 1 -6 0' fill='%23ffd9a3'/%3E\
+      %3Cpath id='leaf' d='M0 0Q14-13 40-10Q13 6 0 0ZM1 0Q28-6 40-10' stroke='%23f7ac9a' stroke-width='.8' fill='%23ec8092' fill-opacity='.38'/%3E\
+      %3C/defs%3E\
+      %3Cg stroke='url(%23silk)' stroke-width='.85'%3E\
+      %3Cpath d='M75 312Q381 312 451 38M119 310Q406 295 450 34M-10 208Q274 412 474 95'/%3E\
+      %3Cpath stroke-dasharray='1 5' d='M56 323Q400 310 440 35'/%3E\
+      %3Cpath d='M443 70Q391 210 234 266Q164 290 159 242Q157 220 187 220Q211 219 211 243Q211 255 202 252'/%3E\
+      %3Cpath d='M195 300Q358 279 381 193Q395 133 366 113Q349 95 329 109Q317 120 330 133Q347 141 351 125'/%3E\
+      %3C/g%3E\
+      %3Cg opacity='.83'%3E\
+      %3Cuse href='%23leaf' transform='translate(290 239) rotate(-86)'/%3E%3Cuse href='%23leaf' transform='translate(292 237) rotate(-150) scale(.7)'/%3E\
+      %3Cuse href='%23leaf' transform='translate(311 231) rotate(17)'/%3E%3Cuse href='%23leaf' transform='translate(330 219) rotate(45) scale(.8)'/%3E\
+      %3Cuse href='%23leaf' transform='translate(393 156) rotate(1)'/%3E%3Cuse href='%23leaf' transform='translate(382 145) rotate(-103) scale(.65)'/%3E\
+      %3C/g%3E\
+      %3Cg stroke='%23f3b595' stroke-width='.7'%3E%3Ccircle cx='353' cy='189' r='44'/%3E%3Ccircle cx='353' cy='189' r='39' stroke-dasharray='1 2'/%3E\
+      %3Cpath d='M354 229V275 M391 148V226 M321 245V268'/%3E%3C/g%3E\
+      %3Cuse href='%23rose' transform='translate(353 189) rotate(-19) scale(.96)'/%3E\
+      %3Cuse href='%23rose' transform='translate(248 265) rotate(-36) scale(.41)'/%3E\
+      %3Cuse href='%23rose' transform='translate(393 95) rotate(-19) scale(.31)'/%3E\
+      %3Cuse href='%23star' x='324' y='118'/%3E%3Cuse href='%23star' x='284' y='154'/%3E%3Cuse href='%23star' x='206' y='247'/%3E\
+      %3Cuse href='%23star' x='393' y='227'/%3E%3Cuse href='%23star' x='321' y='267'/%3E%3Cuse href='%23star' x='354' y='275'/%3E\
+      %3Cg fill='%23ffecb8'%3E%3Ccircle cx='285' cy='239' r='2.2'/%3E%3Ccircle cx='278' cy='262' r='1.5'/%3E%3Ccircle cx='259' cy='179' r='1.4'/%3E%3Ccircle cx='364' cy='91' r='2'/%3E%3Ccircle cx='208' cy='206' r='1.6'/%3E%3Ccircle cx='275' cy='145' r='1.6'/%3E%3C/g%3E\
+      %3C/svg%3E");
+  --ely-gilt:#af6b44;
+  --ely-dew:#fff1d3;
+  --ely-rose:#be3c67;
+  &[data-ely-paper=ink] {
+    --ely-gilt:#efb48a;--ely-dew:#ffd2a1;--ely-rose:#ff92ae;
+    --ely-tint:#41243a;--ely-card:#321e30;--ely-paper:#201527;
+    --ely-field:#332234;--ely-fold:#24182a;--ely-rule:#5d3e54;--ely-edge:#895970;
+    --ely-soft:#502e44;--ely-sub:#d5b6c1;--ely-rose:#ff9fbd;--ely-dew:#ffdead;
+  }
+  &:not([data-ely-paper=ink]) {--ely-paper:#fffcf7;--ely-card:#fffbf8}
+  &[data-ely-paper=blush] {
+    --ely-paper:#fffafb;--ely-card:#fffdfe;--ely-sub:#775763;--ely-tone:#a32f5a;
+  }
+  & #ely-controls {
+    & [data-ely-action=menu] {
+      position:relative;gap:5px;padding:1px 9px 1px 5px;
+      height:30px;max-width:120px;
+      border:1px solid color-mix(in srgb,var(--ely-gilt) 32%,var(--ely-rule));
+      background:linear-gradient(124deg,var(--ely-card),var(--ely-tint) 78%,var(--ely-soft));
+      color:var(--ely-tone);box-shadow:0 2px 9px var(--ely-shadow),inset 0 1px #fff3;
+      &:is(:hover,[aria-expanded=true]) {background:var(--ely-soft);border-color:var(--ely-gilt)}
+      & .ely-name{font-weight:530;letter-spacing:.04em}
+      & .ely-crystal {
+        display:grid;place-items:center;height:22px;width:22px;flex:none;
+        & svg {height:100%;width:100%;stroke:none;transform:none}
+      }
+      & >svg{height:13px;width:13px;stroke-width:1.9}
+    }
+    &.ely-mini [data-ely-action=menu] {
+      width:32px;height:32px;padding:4px;
+      & .ely-crystal,& .ely-crystal svg {display:block}
+    }
+    &[data-note] [data-ely-action=menu]::after{
+      content:"";position:absolute;right:0;top:-1px;width:9px;height:9px;border-radius:50%;
+      border:1px solid var(--ely-card);background:radial-gradient(circle at 30% 25%,#fff,#ffa6b8 28%,#ba2b61);
+    }
+    &[data-note=dew] [data-ely-action=menu]::after{
+      width:10px;height:10px;border-radius:70% 10% 58% 46%;transform:rotate(-24deg);
+      background:radial-gradient(circle at 39% 22%,#fff 9%,#f8cdff 21%,#b369ab 61%,#fff6f8 90%);
+    }
+    &[data-note] [data-ely-action=menu]::before{
+      content:"";position:absolute;right:7px;bottom:-4px;width:8px;height:11px;
+      background:linear-gradient(105deg,var(--ely-gilt),var(--ely-tone) 32%,var(--ely-rose));
+      clip-path:polygon(0 0,100% 0,100% 100%,50% 71%,0 100%);
+      pointer-events:none;
+    }
+    &[data-respond] [data-ely-action=menu]{
+      border-color:var(--ely-gilt);background:var(--ely-soft);
+      box-shadow:0 0 0 2px color-mix(in srgb,var(--ely-petal) 29%,transparent);
+    }
+  }
+  /* Only the start page of the auxiliary viewer is stationery. Editors,
+     file previews, terminal and diff surfaces own their backgrounds. */
+  & :is(aside[data-app-shell-focus-area=right-panel],[data-app-shell-tab-panel-controller=right]):has(
+    [class*="--viewer-control-height:3rem"] [data-browser-sidebar-address-input]
+  ) {
+    --color-text:var(--ely-ink);
+    --color-text-default:var(--ely-ink);
+    --color-text-secondary:var(--ely-text);
+    --color-text-tertiary:var(--ely-sub);
+    --color-surface-canvas:var(--ely-paper);
+    --color-surface:var(--ely-paper);
+    --color-background-composer-surface:var(--ely-field);
+    color:var(--ely-ink);
+    background-color:var(--ely-paper);
+  }
+  & [data-app-shell-tab-panel-controller=right]:has([class*="--viewer-control-height:3rem"] [data-browser-sidebar-address-input]) {
+    background:
+      var(--ely-viewer-moon,none) right top / min(92%,52vh,460px) auto no-repeat,
+      var(--ely-letter-rose) right bottom / min(80%,36vh) auto no-repeat,
+      radial-gradient(ellipse 98% 51% at 100% 103%,var(--ely-soft),transparent),
+      radial-gradient(ellipse 72% 35% at 12% -5%,var(--ely-tint),transparent),var(--ely-paper);
+    @media (min-height:630px) {
+      &:where(:root[data-ely-paper=ink]:not([data-ely-focus="1"]) *) {
+        --ely-viewer-moon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 520 150' fill='none'%3E\
+          %3Cdefs%3E\
+          %3ClinearGradient id='chain'%3E%3Cstop stop-color='%23ef96ba' stop-opacity='0'/%3E%3Cstop offset='.58' stop-color='%23e794ae' stop-opacity='.52'/%3E%3Cstop offset='1' stop-color='%23ffcd96' stop-opacity='.62'/%3E%3C/linearGradient%3E\
+          %3ClinearGradient id='gold' x2='.9' y2='.5'%3E%3Cstop stop-color='%23d88c8a'/%3E%3Cstop offset='.53' stop-color='%23ffdbac'/%3E%3Cstop offset='1' stop-color='%23ed9f9b'/%3E%3C/linearGradient%3E\
+          %3CradialGradient id='glow'%3E%3Cstop stop-color='%23ff8bac' stop-opacity='.14'/%3E%3Cstop offset='1' stop-color='%23ff8bac' stop-opacity='0'/%3E%3C/radialGradient%3E\
+          %3Cpath id='star' d='M0-12Q1-1 7 0Q1 1 0 12Q-1 1-7 0Q-1-1 0-12' fill='url(%23gold)'/%3E%3C/defs%3E\
+          %3Ccircle cx='449' cy='69' r='80' fill='url(%23glow)'/%3E\
+          %3Cg stroke='url(%23chain)' stroke-width='.86'%3E%3Cpath d='M-16-8C66 43 255 88 443-15M32-7C132 57 359 65 455-14M244-6Q385 62 527 29'/%3E%3Cpath stroke-dasharray='1 5' d='M-20 0C67 54 260 95 452-12'/%3E%3C/g%3E\
+          %3Cg stroke='%23f2b095' stroke-width='.75' opacity='.64'%3E\
+          %3Cpath d='M144 42V64M184 47V94M388 0V53M449-4V44M449 96V119M493-4V60'/%3E\
+          %3Ccircle cx='449' cy='69' r='26'/%3E%3Ccircle cx='449' cy='69' r='31' stroke-dasharray='1 4'/%3E\
+          %3Cellipse cx='449' cy='69' rx='45' ry='10' transform='rotate(25 449 69)'/%3E%3C/g%3E\
+          %3Cpath d='M447 52A18 18 0 1 0 466 80C445 91 427 65 447 52' fill='url(%23gold)'/%3E\
+          %3Cpath d='M184 80 190 95 184 110 178 95Z' fill='%23c85b88' stroke='%23ffbb94' stroke-width='.8'/%3E\
+          %3Cpath d='M184 80 190 95 184 92 178 95Z' fill='%23ffccbc'/%3E%3Cpath d='M184 92 190 95 184 110Z' fill='%23fb8f9a'/%3E\
+          %3Cuse href='%23star' x='144' y='63'/%3E%3Cuse href='%23star' x='388' y='53'/%3E%3Cuse href='%23star' x='455' y='66'/%3E%3Cuse href='%23star' x='449' y='120'/%3E%3Cuse href='%23star' x='493' y='61'/%3E\
+          %3Cg fill='%23f4b59a'%3E%3Ccircle cx='314' cy='63' r='1.3'/%3E%3Ccircle cx='342' cy='80' r='1'/%3E%3Ccircle cx='465' cy='49' r='1.7'/%3E%3Ccircle cx='404' cy='105' r='1.2'/%3E%3C/g%3E%3C/svg%3E");
+      }
+    }
+    /* The start page paints its own opaque scroll layer from build 41732.
+       Clear only the layer containing the large, empty-tab address control. */
+    & .bg-surface.overflow-y-auto:has([class*="--viewer-control-height:3rem"] [data-browser-sidebar-address-input]) {
+      background-color:transparent;
+    }
+  }
+  & #ely-options.ely-quick {
+    position:fixed;inset:var(--ely-pop-top,54px) var(--ely-pop-right,14px) auto auto;
+    margin:0;width:min(356px,100vw - 16px);height:auto;max-height:calc(100dvh - var(--ely-pop-top,54px) - 9px);
+    padding:0;border-radius:20px 6px 20px 20px;grid-template-columns:minmax(0,1fr);
+    border-color:color-mix(in srgb,var(--ely-gilt) 38%,var(--ely-rule));
+    background:radial-gradient(ellipse 85% 48% at 0 0,var(--ely-tint),transparent),var(--ely-field);
+    box-shadow:0 12px 39px #2c071822,0 2px 8px var(--ely-shadow);
+    transform-origin:95% 0;
+    &::backdrop{background:transparent;pointer-events:none}
+    & button.ely-cover {display:none}
+    & .ely-page{padding:16px 17px 10px;max-height:inherit;box-sizing:border-box}
+    & .ely-head{margin:0 0 9px;gap:4px}
+    & .ely-head b{font-size:17px;color:var(--ely-ink);letter-spacing:.04em}
+    & .ely-head em{font-size:25px;text-align:right;color:var(--ely-tone)}
+    & .ely-head::before{color:var(--ely-gilt);font-size:16px}
+    & .ely-group {margin:0 0 9px;padding:3px;background:var(--ely-fold);border-radius:15px;gap:3px}
+    & .ely-group button{padding:8px 3px;border-radius:12px;font-size:13px}
+    & .ely-group button[aria-pressed=true]{
+      background:var(--ely-tone);color:var(--ely-on);
+      box-shadow:0 2px 6px var(--ely-shadow), inset 0 1px #fff3
+    }
+    & .ely-phrase{font:500 14px/1.65 var(--ely-serif);margin:0 1px 6px;text-wrap:pretty}
+    & .ely-mix,& .ely-why,& .ely-guard{margin:0 1px 4px;color:var(--ely-sub);font-size:12px;line-height:1.55}
+    & .ely-mix{color:var(--ely-tone)}
+    & .ely-shortcuts,& .ely-drawer{display:flex;justify-content:space-between;gap:4px}
+    & .ely-shortcuts{padding:9px 0 10px}
+    & .ely-shortcuts button{flex:1;font-size:12px;padding:8px 3px;border:1px solid var(--ely-rule);border-radius:11px}
+    & .ely-shortcuts button:first-child {color:var(--ely-tone);background:var(--ely-tint)}
+    & .ely-drawer{border-top:1px solid var(--ely-rule);padding-top:7px}
+    & .ely-drawer button{padding:5px 7px;font-size:12px}
+    & .ely-drawer button:last-child{color:var(--ely-tone)}
+    & .ely-note button{
+      position:relative;display:flex;align-items:center;gap:9px;justify-content:center;
+      width:100%;background:linear-gradient(108deg,var(--ely-tint),var(--ely-soft),var(--ely-tint));
+      color:var(--ely-strong);margin-top:6px;padding:8px 12px;
+      border-block:1px solid var(--ely-rule);letter-spacing:.06em;
+      &::before{content:"✧";color:var(--ely-gilt);font-size:15px}
+      &::after{content:"›";color:var(--ely-tone);font-size:15px}
+      &:hover{background:var(--ely-soft);color:var(--ely-tone)}
+    }
+    @media(max-width:340px) {
+      & .ely-head em{display:none}
+      & .ely-page{padding-inline:10px}
+      & .ely-drawer button{padding:5px 3px}
+    }
+  }
+  /* The chapter postmark belongs to the sheet, clear of the illustration. */
+  & .ely-postmark {
+    position:absolute;right:clamp(25px,3.3cqw,50px);top:clamp(22px,4cqh,46px);
+    display:grid;place-content:center;width:clamp(58px,6.2cqw,78px);aspect-ratio:1;
+    border:1px solid var(--ely-edge);border-radius:50%;transform:rotate(8deg);
+    outline:1px dashed var(--ely-edge);outline-offset:-5px;color:var(--ely-tone);
+    font:500 12px/1.34 var(--ely-serif);letter-spacing:.05em;
+    background:radial-gradient(circle,var(--ely-tint),transparent 68%);text-align:center;
+    &::before{content:"✧";font-size:16px;line-height:1;color:var(--ely-gilt)}
+    &::after{
+      content:"";position:absolute;right:83%;top:54%;width:78%;height:37%;
+      background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 36' fill='none' stroke='%23cb7582' stroke-width='1.4'%3E%3Cpath opacity='.68' d='M1 11 C20 -9 49 25 79 6M1 21 C20 1 49 35 79 16M1 31 C20 11 49 45 79 26'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+  }
+  @container ely-stage (width < 860px) or (height < 630px) {
+    & .ely-postmark {
+      top:23px;right:27px;font-size:11px;width:auto;aspect-ratio:auto;
+      grid-auto-flow:column;align-items:center;gap:4px;background:none;
+      outline:none;transform:none;border:0;
+      &::after{display:none}
+    }
+  }
+  @container ely-stage (width < 354px) {
+    & .ely-postmark {display:none}
+  }
+  & .ely-billet {
+    --ely-stationery:linear-gradient(134deg,var(--ely-field),var(--ely-card) 65%,var(--ely-tint));
+    background:var(--ely-letter-rose) right -2px bottom -4px / clamp(125px,18cqw,210px) auto no-repeat,var(--ely-stationery);
+    & .ely-letter-actions {margin-right:17px}
+    & .ely-blossom {border-radius:15px;background:color-mix(in srgb,var(--ely-card) 93%,transparent)}
+    & .ely-blossom:hover {background:var(--ely-soft)}
+  }
+  &[data-ely-paper=ink] .ely-billet {
+    --ely-stationery:linear-gradient(138deg,#3f263d,#321e31 59%,#3d2034);
+    background:var(--ely-letter-rose) right bottom / clamp(125px,18cqw,210px) auto no-repeat,var(--ely-stationery);
+    border-color:#af7572;outline-color:#875462;
+  }
+  @container ely-stage (width < 900px) {
+    & .ely-billet .ely-letter-actions {margin-right:0}
+    & .ely-billet, &[data-ely-paper=ink] .ely-billet {background-size:106px auto,auto}
+  }
+  & #ely-options:not(.ely-quick) {
+    & button.ely-cover {
+      background:radial-gradient(ellipse 68% 43% at 57% 42%,var(--ely-soft),transparent),
+        radial-gradient(ellipse 89% 44% at 0 90%,var(--ely-tint),transparent),var(--ely-paper);
+      &::after {
+        position:absolute;content:"";inset:0 0 0 auto;z-index:-1;width:76%;pointer-events:none;
+        background:var(--ely-letter-rose) right 0 bottom -8px / 100% auto no-repeat;
+      }
+      & svg {color:var(--ely-tone);bottom:24px;right:73px;width:31px;height:31px}
+      & .ely-paper-name {color:var(--ely-tone)}
+    }
+  }
+  & :is(#ely-controls,.ely-greeting) button[data-ely-action=next]::after {
+    content:"❧";display:inline-block;margin-inline-start:.55em;
+    font-family:serif;font-size:.9em;color:var(--ely-gilt);
+  }
+  & .ely-greeting button[data-ely-action=next]:hover {color:var(--ely-tone)}
+  & #ely-options:not(.ely-quick) .ely-head em {font-size:26px}
+  & #ely-options .ely-head [data-ely-action=quick] {color:var(--ely-tone);margin-left:0}
+  & .ely-margin{
+    position:fixed;z-index:20;pointer-events:none;user-select:none;width:18px;height:120px;
+    & i{display:none}
+  }
+  & main[data-elysia-surface=home]>.ely-sprig {
+    position:absolute;inset:var(--app-shell-titlebar-height,46px) 0 0;
+    z-index:-1;pointer-events:none;overflow:clip;color:var(--ely-gilt);
+    & svg{height:100%;width:100%;opacity:.61}
+  }
+  & main[data-elysia-surface=home]>.ely-portrait::after {
+    background:
+      radial-gradient(ellipse 46% 45% at 11% 4%,color-mix(in srgb,var(--ely-soft) 70%,transparent),transparent),
+      radial-gradient(ellipse 52% 56% at 94% 36%,var(--ely-light),transparent),
+      radial-gradient(ellipse 78% 55% at 67% 101%,var(--ely-halo),transparent);
+  }
+  & main[data-elysia-surface=home] .ely-chapter {
+    font-size:13px;letter-spacing:.18em;
+    &::before{color:var(--ely-gilt)}
+    &::after{background:linear-gradient(90deg,var(--ely-gilt),transparent)}
+  }
+  & .ely-hello button[data-ely-action=listen0] {
+    color:var(--ely-tone);border-color:color-mix(in srgb,var(--ely-gilt) 47%,var(--ely-rule));
+    box-shadow:0 2px 10px var(--ely-shadow);
+  }
+  & main[data-elysia-surface=home]>[data-ely-action=letter] {
+    font-family:var(--ely-serif);font-size:14px;letter-spacing:.05em;
+    border-radius:30px;background:color-mix(in srgb,var(--ely-paper) 76%,transparent);
+  }
+  @container ely-home (max-width:720px) {
+    & main[data-elysia-surface=home]>.ely-sprig {
+      inset:26px 0 auto; height:calc(var(--ely-vignette) + 48px);
+      & svg{opacity:.4}
+    }
+  }
+  @media (max-height:540px) {& .ely-sprig{display:none}}
+}
+html:root[data-dream-theme=elysia-origin][data-ely-paper] {
+  /* The original viewer stays unmasked. In the envelope, feather only
+     white-paper prints against the dark stationery. The source luminance
+     keeps fine hair and petals, with a solid core for the face and hands. */
+  &[data-ely-paper=ink] {
+    & .ely-letter:is([data-art=morning],[data-art=reading],[data-art=heart]) .ely-letter-art,
+    & #ely-options button.ely-cover:is([data-art=morning],[data-art=reading],[data-art=heart])::before {
+      mask-image:linear-gradient(90deg,transparent,black 2% 98%,transparent),
+        linear-gradient(black 89%,transparent 100%),
+        radial-gradient(ellipse 37% 57% at 51% 66%,black 46%,transparent 100%),
+        radial-gradient(ellipse 31% 28% at 48% 30%,black 35%,transparent 90%),
+        var(--ely-cover-art),var(--ely-cover-art);
+      mask-mode:alpha,alpha,alpha,alpha,alpha,luminance;
+      mask-composite:intersect,intersect,add,add,subtract;
+      mask-repeat:no-repeat;mask-size:100% 100%,100% 100%,100% 100%,100% 100%,contain,contain;
+      mask-position:center;mask-origin:content-box;mask-clip:content-box;opacity:.92;
+    }
+    & .ely-letter[data-art=cat] .ely-letter-art, & #ely-options button.ely-cover[data-art=cat]::before {
+      mask-image:radial-gradient(ellipse 58% 51% at 52% 51%,black 55%,transparent 95%);
+      opacity:.95;
+    }
+  }
+  @container ely-stage (width >= 620px) {
+    & .ely-letter-art {mask-image:linear-gradient(black 0% 91%,transparent 100%)}
+    & .ely-letter:not([data-art=cat]) .ely-letter-art {
+      inset:0 max(9px,23cqw - 38cqh) 0 auto;margin-block:auto;
+      padding:0;width:min(44%,76cqh);height:min(55cqw,95cqh);
+    }
+    & .ely-letter[data-art=cat] .ely-letter-art {height:27cqw;margin-block:auto}
+  }
+  /* The fine arc lives behind the painted sheet. It never enters a
+     scrolling message, creates a hit target or needs an animation clock. */
+  &[data-ely-paper=ink] {
+    --ely-arc:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 480 740' fill='none'%3E\
+      %3Cdefs%3E\
+      %3ClinearGradient id='thread' x1='.4' x2='.94' y2='1'%3E%3Cstop stop-color='%23efa7b3' stop-opacity='.16'/%3E%3Cstop offset='.26' stop-color='%23ed94a2' stop-opacity='.8'/%3E%3Cstop offset='.48' stop-color='%23de7da4' stop-opacity='.25'/%3E%3Cstop offset='1' stop-color='%23d99879' stop-opacity='.53'/%3E%3C/linearGradient%3E\
+      %3ClinearGradient id='moon'%3E%3Cstop stop-color='%23efb299'/%3E%3Cstop offset='.6' stop-color='%23ffdbb6'/%3E%3Cstop offset='1' stop-color='%23e37d96'/%3E%3C/linearGradient%3E\
+      %3Cpath id='star' d='M0-10Q1-1 7 0Q1 1 0 10Q-1 1-7 0Q-1-1 0-10Z' fill='url(%23moon)'/%3E\
+      %3Cg id='cut'%3E%3Cpath d='M0-19 7 0 0 19 -7 0Z' fill='%23bd4877' stroke='%23e9a18c' stroke-width='.8'/%3E%3Cpath d='M0-19 0 6 -7 0Z' fill='%23ffc3b6'/%3E%3Cpath d='M-7 0 0 6 7 0 0 19Z' fill='%23ff859d'/%3E%3Cpath d='M0-19 0 6 7 0' stroke='%23ffefd2' stroke-width='.9'/%3E%3C/g%3E\
+      %3C/defs%3E\
+      %3Cg stroke='url(%23thread)' stroke-width='.85'%3E\
+      %3Cpath d='M-7 9 C186 86 374 32 414 -8M-5 11C115 69 312 68 463 -9'/%3E\
+      %3Ccircle cx='332' cy='374' r='304'/%3E%3Ccircle cx='332' cy='374' r='312' stroke-dasharray='1 6'/%3E\
+      %3Cpath d='M194 114A306 306 0 0 0 67 517M59 526Q80 566 128 600 M486 582Q362 739 37 747M478 566Q323 765 4 712'/%3E\
+      %3C/g%3E\
+      %3Cg stroke='%23d28c9d' stroke-width='.7' opacity='.64'%3E\
+      %3Cpath d='M148 43V78M175 46V109M452 -8V74M419 -8V31M434 40V105M61 558V602M78 559V642'/%3E\
+      %3Ccircle cx='434' cy='60' r='24'/%3E%3Ccircle cx='434' cy='60' r='28' stroke-dasharray='1 4'/%3E\
+      %3Cpath d='M399 53Q412 80 449 90Q469 95 472 80'/%3E\
+      %3C/g%3E\
+      %3Cpath fill='url(%23moon)' d='M444 45A18 18 0 1 0 452 72C431 82 419 50 444 45'/%3E\
+      %3Cuse href='%23cut' transform='translate(175 115) scale(.68)'/%3E%3Cuse href='%23cut' transform='translate(78 640) scale(.61)'/%3E\
+      %3Cuse href='%23star' x='148' y='75'/%3E%3Cuse href='%23star' x='419' y='32'/%3E%3Cuse href='%23star' x='444' y='58'/%3E\
+      %3Cuse href='%23star' x='435' y='100'/%3E%3Cuse href='%23star' x='61' y='600'/%3E%3Cuse href='%23star' x='26' y='357'/%3E\
+      %3Cg fill='%23ffbe94'%3E%3Ccircle cx='53' cy='268' r='1.7'/%3E%3Ccircle cx='115' cy='193' r='1.3'/%3E%3Ccircle cx='172' cy='129' r='1.4'/%3E\
+      %3Ccircle cx='435' cy='119' r='1.8'/%3E%3Ccircle cx='403' cy='90' r='1.7'/%3E%3Ccircle cx='384' cy='22' r='1.3'/%3E\
+      %3Ccircle cx='415' cy='100' r='1'/%3E%3Ccircle cx='60' cy='625' r='1'/%3E%3Ccircle cx='102' cy='154' r='2'/%3E%3C/g%3E\
+      %3C/svg%3E");
+    & main[data-elysia-surface]>.ely-portrait {--ely-light:#65304f;--ely-halo:#512643}
+    & main[data-elysia-surface=task]>.ely-portrait::after {
+      --sky-width:min(var(--ely-watermark-space,var(--space)),67cqh);
+      background:
+        var(--ely-origin) right calc(var(--space) - 140px) top 0 / 200px auto no-repeat,
+        var(--ely-arc) right top / var(--sky-width) auto no-repeat,
+        radial-gradient(ellipse 50% 83% at 95% 46%,var(--ely-light),transparent 97%),
+        radial-gradient(ellipse 64% 47% at 66% 111%,var(--ely-halo),transparent);
+    }
+    & main[data-elysia-surface=home]>.ely-sprig svg {opacity:.84}
+    & main[data-elysia-surface=home]>.ely-portrait::after {
+      background:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 106 131' fill='none'%3E\
+      %3Cg stroke='%23d28c9d' stroke-width='.8' opacity='.71'%3E%3Cpath d='M72 0V34M48 0V21M0 27Q66 75 111 46M74 79V113'/%3E\
+      %3Ccircle cx='71' cy='53' r='24'/%3E%3Ccircle cx='71' cy='53' r='29' stroke-dasharray='1 4'/%3E%3C/g%3E\
+      %3Cpath fill='%23ffe2be' d='M80 37A18 18 0 1 0 89 65C67 74 56 42 80 37M81 44L83 50 87 52 83 54 81 60 79 54 75 52 79 50Z'/%3E\
+      %3Cpath fill='%23f5ad9f' d='M74 92L78 100 74 110 70 100ZM48 9L51 15 48 21 45 15Z'/%3E%3Ccircle fill='%23ffda99' cx='74' cy='118' r='1.5'/%3E%3C/svg%3E") right top / min(10cqw,12cqh,100px) auto no-repeat,
+        radial-gradient(ellipse 46% 48% at 9% 3%,#45223b,transparent),
+        radial-gradient(ellipse 48% 69% at 88% 42%,var(--ely-light),transparent),
+        radial-gradient(ellipse 81% 49% at 67% 104%,var(--ely-halo),transparent);
+    }
+    & .ely-letter {
+      background:
+        var(--ely-arc) right top / min(46%,66cqh) auto no-repeat,
+        radial-gradient(ellipse 42% 56% at 84% 58%,#562941,transparent),
+        radial-gradient(ellipse 62% 89% at 26% 54%,#351e33,transparent),var(--ely-paper);
+    }
+    & .ely-letter:is([data-art=moon],[data-art=nocturne],[data-art=billet]) .ely-letter-art,
+    & #ely-options button.ely-cover:is([data-art=moon],[data-art=nocturne],[data-art=billet])::before {mix-blend-mode:lighten}
+    & #ely-options:not(.ely-quick) {
+      & .ely-group [aria-pressed=true] {background:#633449;color:var(--ely-ink);box-shadow:inset 0 0 0 1px #b5697b}
+      & .ely-head em {color:#ffbebd}
+      & .ely-tabs button[aria-pressed=true] {color:var(--ely-strong)}
+      & .ely-page {background:radial-gradient(ellipse 72% 22% at 0 0,var(--ely-tint),transparent)}
+      & .ely-foot::before {color:var(--ely-gilt)}
+    }
+  }
+  &:not([data-ely-paper=ink]) {
+    & .ely-letter:not([data-art=moon]) .ely-letter-art,
+    & #ely-options button.ely-cover:not([data-art=moon])::before {mix-blend-mode:multiply}
+  }
+
+}
+
+@keyframes ely-leaf-line {
+  0%{opacity:0;transform:scaleY(.08)}
+  28%{opacity:1;transform:scaleY(.88)}
+  65%{opacity:.8;transform:scaleY(1)}
+  100%{opacity:0;transform:scaleY(.62)}
+}
+@keyframes ely-leaf-gem {
+  0%{opacity:0;transform:translateY(-8px) scale(.54)}
+  28%{opacity:1;transform:translateY(0) scale(1.09)}
+  58%{opacity:1;transform:translateY(0) scale(1)}
+  100%{opacity:0;transform:translateY(8px) scale(.73)}
+}
+@keyframes ely-page-petal {
+  0%{opacity:0;transform:translate(5px,-12px) rotate(8deg) scale(.55)}
+  30%{opacity:.88;transform:translate(-5px,4px) rotate(32deg) scale(1)}
+  100%{opacity:0;transform:translate(calc(-23px - 2px * var(--ely-i)),47px) rotate(98deg) scale(.63)}
+}
+@keyframes ely-jewel-glint {
+  0%,100%{opacity:.35;transform:scale(.7)}
+  45%{opacity:1;transform:scale(1.2)}
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-ely-paper][data-ely-still="0"][data-ely-focus="0"][data-dream-power="active"]:not([data-dream-performance="active"],[data-ely-paused]) {
+    & .ely-margin[data-bind] {
+      &::before,&::after{
+        content:"";position:fixed;pointer-events:none;
+        left:var(--ely-bind-x);top:var(--ely-bind-y);translate:-50% -50%;
+      }
+      &::before{
+        width:2px;height:var(--ely-bind-height);
+        background:linear-gradient(transparent,var(--ely-gilt) 29%,var(--ely-dew) 50%,var(--ely-rose) 71%,transparent);
+        animation:ely-leaf-line .64s ease-out both;
+      }
+      &::after{
+        width:14px;height:34px;
+        clip-path:polygon(50% 0,65% 31%,100% 50%,65% 69%,50% 100%,35% 69%,0 50%,35% 31%);
+        background:conic-gradient(from 0deg,var(--ely-gilt),var(--ely-dew) 25%,var(--ely-petal) 25%,var(--ely-rose) 50%,var(--ely-dew) 50%,var(--ely-gilt) 75%,var(--ely-rose) 75%,var(--ely-dew));
+        animation:ely-leaf-gem .67s cubic-bezier(.2,.68,.22,1) both;
+      }
+    }
+    & .ely-margin i {
+      pointer-events:none;display:block;position:absolute;right:calc(var(--ely-i) * 5px);
+      top:calc(var(--ely-i) * 14px);height:14px;width:8px;border-radius:92% 14% 78% 17%;
+      background:linear-gradient(118deg,var(--ely-dew),var(--ely-petal) 45%,var(--ely-rose));
+      animation:ely-page-petal .55s cubic-bezier(.18,.62,.33,1) calc(var(--ely-i) * 38ms) both;
+      &:nth-child(even){width:11px;height:20px;background:var(--ely-gilt);
+        clip-path:polygon(50% 0,62% 39%,100% 50%,62% 61%,50% 100%,38% 61%,0 50%,38% 39%)}
+    }
+    & .ely-sprig use[href="#ely-bower-spark"] {
+      transform-origin:center;transform-box:fill-box;
+      animation:ely-jewel-glint 2.7s ease-in-out 2;
+      &:nth-child(odd){animation-delay:.48s}
+    }
+    &.dream-skin-task-background main[data-elysia-surface=task] > .ely-portrait:not([data-ely-narrow]) {
+      & .ely-dewdrop {
+        position:absolute;right:clamp(16px,6cqw,74px);top:8%;width:13px;height:20px;
+        background:linear-gradient(var(--ely-gilt),var(--ely-dew),var(--ely-rose));
+        clip-path:polygon(50% 0,62% 39%,100% 50%,62% 61%,50% 100%,38% 61%,0 50%,38% 39%);
+        animation:ely-jewel-glint 2.8s ease-in-out 2;
+      }
+    }
   }
 }

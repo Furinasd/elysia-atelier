@@ -3,8 +3,70 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
-<title>一日花笺 · Elysia Atelier 5.2</title><link rel="stylesheet" href="./style.css">
+<title>一日花笺 · Elysia Atelier 6.0</title><link rel="stylesheet" href="./style.css">
 </head><body>
+<svg id="jewellery" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="goldLeaf" x1="0" y1="0" x2=".7" y2="1">
+   <stop stop-color="#fff4cc"/><stop offset=".34" stop-color="#c7824d"/><stop offset=".68" stop-color="#ffe6a8"/><stop offset="1" stop-color="#b76a58"/>
+  </linearGradient>
+  <linearGradient id="roseGlass" x1="0" y1="0" x2=".8" y2="1">
+   <stop stop-color="#ffefed"/><stop offset=".38" stop-color="#ffadd0"/><stop offset=".67" stop-color="#dc537c"/><stop offset="1" stop-color="#8f1747"/>
+  </linearGradient>
+  <g id="cutPetal">
+   <path d="M0 1Q-13-9-7-18L0-29 7-18Q12-8 0 1Z" fill="url(#roseGlass)" stroke="url(#goldLeaf)" stroke-width=".94"/>
+   <path d="M0-29-1-13-7-18Z" fill="#fff8e9"/><path d="M0-28-1-13 7-18Z" fill="#fff8ea" opacity=".48"/>
+   <path d="M0 0-1-13 7-18Z" fill="#a01152" opacity=".36"/><path d="M0-28-1-13 0-6M-7-18-1-13 7-18" fill="none" stroke="#fff1d6" stroke-width=".65"/>
+  </g>
+  <symbol id="crystalFlower" viewBox="-31 -31 62 62">
+   <use href="#cutPetal"/><use href="#cutPetal" transform="rotate(60)"/><use href="#cutPetal" transform="rotate(120)"/>
+   <use href="#cutPetal" transform="rotate(180)"/><use href="#cutPetal" transform="rotate(240)"/><use href="#cutPetal" transform="rotate(300)"/>
+   <path d="M0-15 3-3 13 0 3 3 0 15-3 3-13 0-3-3Z" fill="#fff2ce" stroke="url(#goldLeaf)" stroke-width="1.2"/>
+   <path d="M0-6 4 0 0 6-4 0Z" fill="#aa1f4d"/><path d="M0-6-4 0 0-2 4 0Z" fill="#ff8da8"/>
+  </symbol>
+  <symbol id="pendant" viewBox="-10 -24 20 48">
+   <path d="M0-23 9 0 0 23-9 0Z" fill="url(#roseGlass)" stroke="url(#goldLeaf)"/>
+   <path d="M0-23 2-3-9 0Z" fill="#fff7e5"/><path d="M0 23 2-3 9 0Z" fill="#8d2050" opacity=".73"/>
+   <path d="M0-23 2-3 0 23M-9 0 2-3 9 0" stroke="#fff4d9" fill="none"/>
+  </symbol>
+  <!-- Three keepsakes from the letter. Facets are static at every motion level. -->
+  <symbol id="charm-daily" viewBox="0 0 72 56">
+   <g stroke="url(#goldLeaf)" stroke-width="1.3" fill="#d78a4e" stroke-linejoin="round">
+    <path d="M36 1l3 11-3 4-3-4ZM14 9l9 7 1 5-5-2ZM58 9l-9 7-1 5 5-2ZM6 26l9 1 3 3-5 1ZM66 26l-9 1-3 3 5 1Z"/>
+    <path d="M20 36l3-10 8-6h10l8 6 3 10-16 6Z" fill="#f2a65e"/>
+    <path d="M5 35q13-4 31 5 18-9 31-5-10 1-19 6H24Q15 36 5 35Z" fill="#f7bcc0"/>
+    <path d="M14 42q11-3 22 2 11-5 22-2-13 1-22 8-9-7-22-8Z" fill="#c85a5c"/>
+   </g>
+   <path d="M23 26l8-6 5 7-12 5Z" fill="#ffe5a3"/><path d="M31 20h10l-5 7Z" fill="#fff5d9"/>
+   <path d="M36 27l13-1 3 9Z" fill="#d66b4a"/><path d="M27 37l9-10 8 10-8 3Z" fill="#ffdf86"/>
+   <path d="M23 26l13 1 13-1m-25 6 12-5 8 10" fill="none" stroke="#fff5ca"/>
+   <use href="#pendant" x="32" y="38" width="8" height="17"/>
+  </symbol>
+  <symbol id="charm-lively" viewBox="0 0 72 56">
+   <g stroke="url(#goldLeaf)" stroke-linejoin="round" stroke-width="1.5">
+    <path d="M25 31Q10 29 5 17q1 17 16 22l-8 1q6 6 18 3m16-12q15-2 20-14-1 17-16 22l8 1q-6 6-18 3" fill="#ffc9c8"/>
+    <path d="M36 14l8-6 10 2 5 10-3 10-20 19-20-19-3-10 5-10 10-2Z" fill="url(#roseGlass)"/>
+   </g>
+   <path d="M18 10l6 9-11 1Z" fill="#fff9ee"/><path d="M24 19l4-11 8 6-5 8Z" fill="#ff839e"/>
+   <path d="M36 14l8-6 4 11-7 3Z" fill="#ffe7d8"/><path d="M54 10l5 10-11-1Z" fill="#f46388"/>
+   <path d="M16 30l8-11 5 12 7 18Z" fill="#ed436a"/><path d="M56 30l-8-11-5 12-7 18Z" fill="#a61c49"/>
+   <path d="M29 31l7-6 7 6-7 18Z" fill="#ce254f"/><path d="M29 31h14l-7 5Z" fill="#ff9b9b"/>
+   <path d="M13 20l11-1 7 3 5-8 5 8 7-3 11 1M24 19l5 12 7 18 7-18 5-12" fill="none" stroke="#fff2d7" stroke-width=".94"/>
+   <path d="M24 9q1 7 7 8-6 1-7 9-1-8-7-9 6-1 7-8Z" fill="#fffce7"/>
+  </symbol>
+  <symbol id="charm-gentle" viewBox="0 0 72 56">
+   <path d="M40 4C19 4 8 28 23 44c12 12 34 6 38-11-9 7-22 5-27-4S31 10 40 4Z"
+      fill="#ae80b4" stroke="url(#goldLeaf)" stroke-width="1.7"/>
+   <path d="M39 5L24 23l-4-7q7-10 19-11" fill="#ffe6da"/>
+   <path d="M24 23l9 6-4-15Z" fill="#f5cddd"/><path d="M24 23l-6 7 5 13 8-6Z" fill="#d4a0bc"/>
+   <path d="M33 29l-2 8 11 4 2-5Z" fill="#805788"/><path d="M23 43l8-6 11 4-6 8Z" fill="#96638d"/>
+   <path d="M42 41l18-7q-6 12-15 13Z" fill="#e4b0bd"/>
+   <path d="M20 16l4 7 9 6m-9-6 7 14 11 4 18-7M23 43l8-6m5 12 6-8" fill="none" stroke="#ffeed6"/>
+   <path d="M48 8q1 10 9 12-8 2-9 12-1-10-9-12 8-2 9-12Z" fill="url(#roseGlass)" stroke="url(#goldLeaf)" stroke-width="1.2"/>
+   <path d="M48 12v8h-6Z" fill="#fff9eb"/><path d="M58 6l1.5 3.5L63 11l-3.5 1.5L58 16l-1.5-3.5L53 11l3.5-1.5Z" fill="url(#goldLeaf)"/>
+  </symbol>
+ </defs>
+</svg>
 <div id="studio" hidden>
 <header>
  <button class="brand" data-act="open" title="重播开屏" aria-label="花笺，重播开屏"><span id="logo"></span><b>花笺</b><i>Elysia Atelier</i></button>
@@ -14,14 +76,25 @@
 <main>
  <section id="stage" aria-label="画稿">
   <div id="paint"></div>
-  <div id="orbit" aria-hidden="true"></div>
+  <div id="orbit" aria-hidden="true">
+   <svg preserveAspectRatio="none" viewBox="0 0 600 600" fill="none" stroke="currentColor">
+    <circle cx="308" cy="300" r="268"/><circle cx="308" cy="300" r="281" stroke-width=".65"/>
+    <circle cx="308" cy="300" r="294" stroke-dasharray=".1 9" stroke-width="1.9" stroke-linecap="round"/>
+    <path d="M-5 38Q209 122 396-22M-5 45Q209 132 405-22M-5 535Q281 640 495 388T623 171M-5 541Q281 646 500 390T623 178"/>
+   </svg>
+   <span><svg><use href="#pendant"/></svg></span><span><svg><use href="#pendant"/></svg></span>
+  </div>
   <div class="artTools"></div>
  </section>
  <section id="words">
   <div id="copy" aria-live="polite"></div>
   <div id="actions"></div>
+  <button class="companionLink" data-act="companion" aria-haspopup="dialog" aria-controls="panel">
+   <svg aria-hidden="true" width="35" height="35"><use href="#crystalFlower"/></svg>
+   <strong>陪伴风格</strong><span></span>
+  </button>
   <div id="shelf">
-   <div class="shelfTop"><span id="counter"></span><div class="rule"></div><button data-act="prev" aria-label="上一幅"></button><button data-act="next" aria-label="下一幅"></button></div>
+   <div class="shelfTop"><span>一日画集</span><div class="rule"></div><button data-act="prev" aria-label="上一幅"></button><button data-act="next" aria-label="下一幅"></button></div>
    <div id="thumbnails"></div>
   </div>
  </section>
@@ -34,5 +107,6 @@
 <div id="notice" role="status"></div>
 <script src="./icons.js"></script>
 <script src="./seal.js"></script>
+<script src="./rhythm.js"></script>
 <script src="./album.js"></script>
 </body></html>

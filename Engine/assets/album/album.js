@@ -41,6 +41,9 @@ const voice={
   "miss": "怎么，想我啦？"
 };
 const duration={"welcome":1.72,"finish":1.76,"ok":0.62,"short":0.7,"morning":1.37,"day":1.855,"here":1.933,"found":1.358,"hi":0.585,"mhm":0.855,"praise":0.82,"giggle":0.487,"rely":1.478,"rest":1.152,"ears":1.27,"miss":1.567};
+// Keep the sampler highlight in sync with the 44.1 kHz originals (checked during validation).
+const effectSeconds={"bloom":1.020,"paper":0.206,"wax":0.142,"star":0.460,"close":0.277,"mark":0.325,
+  "page":0.154,"pageLive":0.164,"pageSoft":0.177,"hello":0.296,"done":0.680,"attention":1.600};
 
 const art = id => '../theme-art/elysia-v5-' + id + '.png';
 const send = (action, body = {}) => window.webkit.messageHandlers.atelier.postMessage({action, ...body});
@@ -49,14 +52,35 @@ const shortClips = ['hi','short','mhm','ok','giggle'];
 const names = {ok:'轻笑 · 会心一笑',giggle:'轻笑 · 抿嘴轻笑',hi:'嗨 · 轻声招呼',short:'嗨 · 初见'};
 const wave = `<span class="wave" aria-hidden="true">${[5,12,20,9,16,7,4].map((h,i)=>`<i style="height:${h}px;animation-delay:-${i*73}ms"></i>`).join('')}</span>`;
 const motionNames = ['静谧','轻柔','绽放','沉浸'];
+const rhythm = globalThis.ElyRhythm;
+const crystal = '<svg class="crystal" width="42" height="42" aria-hidden="true"><use href="#crystalFlower"/></svg>';
+const finial = `<svg width="82" height="24" viewBox="-41 -12 82 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".75">
+  <path d="M-40 0h14q10 0 16-5l6 5m44 0H26Q16 0 10-5L4 0M-23 0q8 1 13 5l6-5m27 0q-8 1-13 5L4 0"/>
+  <path d="M-20 0l5-2 3 2-3 2Zm40 0-5-2-3 2 3 2Z" fill="currentColor"/>
+  <use href="#pendant" x="-5" y="-12" width="10" height="24" stroke="none"/></svg>`;
+const sounds = [
+  ['bloom','开场'],['paper','翻页'],['star','星光'],['wax','花印'],['close','收信'],['hello','问候'],
+  ['mark','书签'],['done','完成'],['attention','待答'],
+  ...rhythm.styles.map(id=>[rhythm.resolve(id).page,rhythm.resolve(id).name])
+];
 let state, options, album, tab='', focusBefore, noticeTimer, playTimer, openTimer, hideTimer;
 let opened=false, speaking='', effectActive=false;
+let audition;
 const current = () => pages.find(p=>p.art===options.pic);
 const index = () => pages.indexOf(current());
 const night = () => options.mode==='night' || (options.mode==='auto' && state.dark);
 const imageFor = p => night() && p.dark || p.art;
 const picture = () => imageFor(current());
 const reduced = () => state.still || mq.matches || document.hidden || options.motion===0 || options.motion===3;
+const setText = (el,value) => {if(el.textContent!==value)el.textContent=value};
+const pressed = (button,on) => {
+  if(button.getAttribute('aria-pressed')!==String(on))button.setAttribute('aria-pressed',on);
+};
+function setIcon(button,name) {
+  if(button.dataset.icon===name)return;
+  button.dataset.icon=name;
+  button.innerHTML=icon(name);
+}
 
 // Native state is authoritative. Only post individual edited keys and never
 // send a stale copy of untouched options back to a running Codex session.
@@ -83,23 +107,36 @@ function tell(text,ms=2200) {
 function endSpeech() {
   clearTimeout(playTimer);
   speaking='';
-  $$('.speaking').forEach(b=>b.classList.remove('speaking'));
+  const sample=$('[data-act=sampleLine].speaking');
+  if(sample){
+    sample.innerHTML=icon('Play',15)+'单听一句';
+    sample.setAttribute('aria-pressed','false');
+  }
+  $$('.speaking').forEach(b=>{
+    if(b.dataset.sfx)b.setAttribute('aria-pressed','false');
+    b.classList.remove('speaking');
+  });
   const label=$('[data-act=play] span:last-child');
   if(label) label.textContent='听她说';
 }
-function quiet() {
-  if(speaking||effectActive) send('stop');
+function stopPlayers(fade=false) {
+  if(speaking||effectActive)send('stop',fade?{fade:true}:{});
   effectActive=false;
   endSpeech();
 }
+function quiet() {
+  stopPerformance();
+  stopPlayers();
+}
 function effect(id) {
-  if(album.muted || !options.effects || document.hidden || speaking || options.motion===3) return;
+  if(album.muted || !options.effects || !options.volume || document.hidden || speaking || options.motion===3) return;
   effectActive=true;
   send('play',{id});
 }
 function speak(id,button,caption=true) {
   if(document.hidden) return;
   if(album.muted) return tell('工坊已静音，可点音量图标打开');
+  if(!options.volume)return tell('音量为零，可以在「悄悄话」里调整');
   if(!state.hasVoicePack) {
     if(tab!=='sounds') whispers();
     return tell('先获取中文原声，就能听到爱莉了');
@@ -107,25 +144,29 @@ function speak(id,button,caption=true) {
   const last=speaking;
   quiet();
   if(last===id) return;
+  playClip(id,button);
+  if(caption) tell(voice[id]);
+}
+function playClip(id,button) {
   speaking=id;
   button?.classList.add('speaking');
+  if(button?.dataset.sfx)button.setAttribute('aria-pressed','true');
   if(button?.dataset.act==='play') button.lastElementChild.textContent='停止';
   send('play',{id});
-  playTimer=setTimeout(endSpeech,Math.ceil(1000*duration[id]));
-  if(caption) tell(voice[id]);
+  playTimer=setTimeout(endSpeech,Math.ceil(1000*(effectSeconds[id]??duration[id])));
 }
 function removeAfter(element,animation) {
   if(!animation) return element.remove();
   const remove=()=>element.remove();
   animation.finished.then(remove,remove);
 }
-function petals(root,count=14,burst=false) {
-  if(reduced() || !options.petals)return;
+function petals(root,count=14,burst=false,enabled=options.petals,spread=1) {
+  if(reduced() || !enabled)return;
   const amount=options.motion===2?count:Math.min(count,6);
   for(let j=0;j<amount;j++){
     const e=document.createElement('i');
     e.className=j%4===1?'gleam':'petal';
-    const a=j*2.4,r=54+(j*39)%170,size=7+j%7*2.4;
+    const a=j*2.4,r=(54+(j*39)%170)*spread,size=(7+j%7*2.4)*Math.sqrt(spread);
     e.style.cssText=`width:${size}px;height:${size*.64}px;top:${burst?50:5+(j*31)%81}%;left:${burst?50:32+(j*13)%67}%;`;
     if(j%4===1)e.innerHTML=jewel;
     root.append(e);
@@ -144,22 +185,28 @@ function renderPlate(animate) {
   plate.dataset.picture=k;
   const hint=['和爱莉击掌','轻按蜡印','轻触书签','轻触耳尖','点亮爱心','点亮星星','轻触桌上的信'][i];
   plate.innerHTML=`<div class="picture"><img draggable="false" alt="爱莉希雅 · ${p.name}" src="${art(k)}">
+  <span class="crown" aria-hidden="true">${finial}</span>
   <button class="spot" data-act="spot" aria-label="${hint}" style="left:${p.x}%;top:${p.y}%">${jewel}</button></div>`;
   const old=$('.plate:last-of-type');
   if(old)old.inert=true;
   $('#paint').replaceChildren(...(old?[old]:[]),plate);
   $('main').classList.toggle('horizontal',p.art==='cat');
-  $('#copy').innerHTML=`<div class="moment">${icon(p.icon,18)}<time>${p.time}</time><span></span>${p.name}${k===p.dark?' · 月下':''}</div>
-  <h1><i>${p.en}</i><sup>${jewel}${jewel}</sup></h1><h2>${voice[p.song]}</h2><p>${p.line}<br>${p.next}</p>`;
-  $('#actions').innerHTML=`<button class="primary" data-act="play">${wave}<span>听她说</span></button><button class="outline" data-act="letter"></button>`;
-  $('#counter').innerHTML=`<b>${num(i+1)}</b><span>/</span>07`;
+  $('#copy').innerHTML=`<div class="moment">
+    <span id="counter"><b>${num(i+1)}</b><span>/</span>${num(pages.length)}</span>
+    <span class="hairline"></span>${icon(k===p.dark?'Moon':p.icon,17)}<time>${p.time}</time>${k===p.dark?'月下':''}
+    </div>
+    <h1><strong>${p.name}</strong><i>${p.en}</i></h1>
+    <p>${p.line}<br>${p.next}</p>`;
+  $('#actions').innerHTML=`<button data-act="play">${wave}<span>听她说</span></button>
+    <span class="spoken"></span><button data-act="letter"></button>`;
+  $('.spoken').textContent=voice[p.song];
   if(!animate||reduced()){old?.remove();return}
   if(old)removeAfter(old,motion(old,[{opacity:1},{opacity:0}],380));
-  motion(plate,[{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],590);
+  motion(plate,[{opacity:0},{opacity:1}],440);
   $$('#copy>*').forEach((el,j)=>motion(el,[{opacity:0,transform:`translateY(${8+j*2}px)`},{opacity:1,transform:'none'}],460,50*j));
   motion($('#copy h1 i'),[{clipPath:'inset(-20% 110% -40% -10%)'},{clipPath:'inset(-20% -20% -40% -10%)'}],650,40);
   $('#dust').replaceChildren();
-  petals($('#dust'));
+  if(!options.companionPaused)petals($('#dust'),rhythm.resolve(options.companionship).petals);
 }
 function turn(next,mode) {
   const p=pages[(next+pages.length)%pages.length];
@@ -170,7 +217,7 @@ function turn(next,mode) {
 function syncMarks() {
   $$('.thumb').forEach((b,i)=>{
     const artID=imageFor(pages[i]);
-    b.setAttribute('aria-pressed',i===index());
+    pressed(b,i===index());
     if(b.dataset.art!==artID) {
       b.dataset.art=artID;
       b.querySelector('img').src=art(artID);
@@ -184,20 +231,22 @@ function syncMarks() {
   }
   const fav=album.fav.includes(picture());
   const favButton=$('[data-act=fav]');
-  favButton.setAttribute('aria-pressed',fav);
+  pressed(favButton,fav);
   favButton.title=fav?'取消收藏':'收藏画稿';
   favButton.setAttribute('aria-label',favButton.title);
   $('[data-act=hint]').hidden=!state.easterEggs;
   $$('.spot').forEach(b=>b.hidden=!state.easterEggs);
   const variant=$('[data-act=variant]');
   variant.hidden=!current().dark;
-  if(!variant.hidden){
+  if(!variant.hidden && variant.dataset.night!==String(night())){
+    variant.dataset.night=night();
     variant.innerHTML=night()?icon('Sun',16)+'切到日间':icon('Moon',16)+'切到月下';
   }
 }
 function sync() {
   const root=document.documentElement;
-  root.dataset.tone=night()?'night':options.day;
+  const tone=night()?'night':options.day;
+  if(root.dataset.tone!==tone)root.dataset.tone=tone;
   root.classList.toggle('calm',reduced());
   const active=$('.plate:last-of-type');
   if(active?.dataset.picture!==picture()) {
@@ -206,10 +255,11 @@ function sync() {
   }
   syncMarks();
   syncControls();
+  if(opened && state.needsInvitation && !audition)invitation(true);
 }
 function ready() {
-  $('#logo').innerHTML=flowerSeal('logo');
-  $('#orbit').innerHTML=`<div></div><div></div><i>${jewel}</i><i>${jewel}</i><i>${jewel}</i>`;
+  $('#logo').innerHTML=crystal;
+  $('.companionLink').insertAdjacentHTML('beforeend',icon('ArrowRight',17));
   $('#thumbnails').innerHTML=pages.map((p,i)=>`<button class="thumb" data-page="${i}" aria-label="${p.name}画稿"><span class="frame"><img alt="" draggable="false"><b>${jewel}</b></span><span class="indexname">${i===6?'花房':p.name}</span></button>`).join('');
   $('[data-act=prev]').innerHTML=icon('ChevronLeft');
   $('[data-act=next]').innerHTML=icon('ChevronRight');
@@ -224,6 +274,7 @@ function didOpen() {
   if(opened)return;
   opened=true;
   send('opened');
+  if(state.needsInvitation&&!audition)invitation(true);
 }
 function leaveBook(immediate=false) {
   clearTimeout(openTimer);
@@ -249,7 +300,7 @@ function openBook() {
   clearTimeout(openTimer);clearTimeout(hideTimer);
   sky.hidden=false;
   sky.className='';
-  sky.innerHTML=`<div class="coverArt"><img alt="午后花房 · 爱莉与小猫" src="${art('cat')}"></div>
+  sky.innerHTML=`<div class="coverArt"><img alt="午后花房 · 爱莉与小猫" src="${art('cat')}"><span class="crown">${finial}</span></div>
     <div class="titlemark">${flowerSeal('title')}<i>Elysia Atelier</i><strong>一 日 花 笺</strong></div>
     <button data-act="skip">跳过 ${icon('MoveRight',17)}</button>`;
   $('#studio').inert=true;
@@ -267,19 +318,256 @@ function detachNote(){
 }
 function dismiss(){
   quiet();detachNote();panel.close();panel.replaceChildren();tab='';
+  audition=undefined;
   if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
 }
-function show(kind,contents,label){
+function show(kind,contents,label,required=false){
   quiet();detachNote();tab=kind;
   if(!panel.open)focusBefore=document.activeElement;
   panel.className=kind;
   panel.setAttribute('aria-label',label);
-  panel.innerHTML=`<div class="sheetBody">${tool('close','X','关闭')}${contents}</div>`;
+  panel.innerHTML=`<div class="sheetBody">${required?'':tool('close','X','关闭')}${contents}</div>`;
   if(!panel.open)panel.showModal();
-  panel.querySelector('[data-act=close]').focus({preventScroll:true});
+  const heading=panel.querySelector('h2');
+  if(heading)heading.tabIndex=-1;
+  (heading||panel.querySelector('[data-act=close]')).focus({preventScroll:true});
   panel.scrollTop=0;
   syncControls();
   motion($('.sheetBody'),[{opacity:0,transform:'translateY(15px)'},{opacity:1,transform:'none'}],380);
+}
+// The invitation and the workshop share a local rehearsal. None of its
+// transient choices enter the native draft until the reader signs the letter.
+const notes = {
+  daily:{touch:'问候随早午晚变化',line:'从早安到晚安，都想见到你。',turn:'连翻四页，只在第一页轻响。',typing:'已经开口，就让我说完这一句吧。',early:'你先写。没说出口的问候，留到下次见面。'},
+  lively:{touch:'边写边听完问候',line:'那我可要挨着你坐啦。♪',turn:'连翻四页，每一页都有一声回应。',typing:'你写你的，我把这句悄悄话说完。',early:'一边听我说，一边写下你的第一句话吧。'},
+  gentle:{touch:'动笔时轻轻收声',line:'慢慢写，我就在这儿。',turn:'连翻四页，停稳后才轻响一声。',typing:'我轻轻收声，陪你写完这一行。',early:'你一动笔，我就把声音收起来。'}
+};
+const scenes = ['新对话','开始打字','等待回复','连续切页'];
+const destinations = ['对话甲','对话乙','对话甲','扩展页'];
+function invitation(first=false) {
+  const title=first?'你来啦。想让我怎么陪你呢？♪':'今天，想让我怎样陪着你呢？♪';
+  audition={
+    first, id:first?null:options.companionship, paused:options.companionPaused,
+    timers:new Set(), running:false, pending:false, chosen:false, pauseEdited:false
+  };
+  const styles=rhythm.styles.map(id=>`<button data-companion="${id}" aria-pressed="false">
+    <svg class="charm" aria-hidden="true" viewBox="0 0 72 56"><use href="#charm-${id}"/></svg>
+    <strong>${rhythm.resolve(id).name}</strong><small>${notes[id].touch}</small>
+  </button>`).join('');
+  const track=scenes.map((name,i)=>`<button data-trial="${i}" title="${i===1?'问候铃响起时立即输入':'从这里预览'}">${name}</button>`).join('');
+  const route=destinations.map(name=>`<span>${crystal}${name}</span>`).join('');
+  show('companion',`<div class="invitation">
+    <div class="portraitNote">
+     <div class="miniature"><img alt="爱莉希雅 · 来信" draggable="false" src="${art(night()?'billet':'letter')}"></div>
+     <div class="imprint" aria-hidden="true"><span>${crystal}</span><i>With love, Elysia</i></div>
+    </div>
+    <div class="letterpress">
+     <div class="dedication">${jewel}${first?'爱莉希雅的邀请':'陪伴风格'}<span></span></div>
+     <h2 tabindex="-1">${title}</h2>
+     <div class="moods" role="group" aria-label="选择并预览陪伴风格">${styles}</div>
+     <div class="rehearsal">
+       <div class="track" role="group" aria-label="选择一段场景预览">${track}</div>
+       <div class="performance">
+        <div class="ribbon" aria-hidden="true">${crystal}</div>
+        <div class="fragments" aria-hidden="true"></div>
+        <div class="stanza" aria-live="polite" aria-atomic="true">
+         <b class="heard"></b><div class="route" hidden>${route}</div><small class="response"></small>
+        </div>
+        <button data-act="rehearse"></button>
+       </div>
+     </div>
+     <div class="audibility"><small role="status"></small>
+       <button data-act="voices">${icon('Download',15)}获取中文原声</button>
+       <button data-act="sampleLine" hidden aria-pressed="false">${icon('Play',15)}单听一句</button>
+     </div>
+     <div class="sign">
+       ${first?'<button data-act="skipChoice">跳过，先用朝夕相伴</button>':
+          '<label class="switch"><input type="checkbox" data-pause-companion><span>暂停主动陪伴</span></label>'}
+       <button data-act="chooseCompanion" class="primary">${first?'就这样陪我吧':'用这个风格'}${icon('MoveRight',18)}</button>
+     </div>
+     <small class="draftHint">${first?'预览不改设置。以后也能在右上角的花徽里换一种陪伴。':'预览不改设置。回到画集点「应用并打开 Codex」后生效。'}</small>
+    </div>
+  </div>`,first?'爱莉希雅的邀请':'陪伴风格',first);
+  restingNote();
+}
+function restingNote() {
+  const id=audition.id;
+  setText($('.heard'),id?notes[id].line:'挑一枚花签，试试我们的一天。');
+  setText($('.response'),id?notes[id].turn:'从第一句问候，到连翻四页，随时都能停下。');
+  $('.heard').hidden=false;
+  $('.route').hidden=true;
+  for(const b of $$('[data-trial]'))b.removeAttribute('aria-current');
+}
+function quietReason() {
+  if(audition.paused)return '主动陪伴已暂停';
+  if(options.motion===3)return '沉浸模式下只演示文字';
+  if(album.muted)return '工坊已静音';
+  if(!options.volume)return '音量为零';
+  return '';
+}
+function syncInvitation() {
+  const a=audition;
+  const illustration=$('.miniature img'),src=art(night()?'billet':'letter');
+  if(illustration.getAttribute('src')!==src)illustration.setAttribute('src',src);
+  const sheet=$('.invitation');
+  if(sheet.dataset.mood!==(a.id||''))sheet.dataset.mood=a.id||'';
+  for(const b of $$('[data-companion]')){
+    pressed(b,b.dataset.companion===a.id);
+    b.disabled=a.pending;
+  }
+  const skip=$('[data-act=skipChoice]'),confirm=$('[data-act=chooseCompanion]');
+  if(skip)skip.disabled=state.busy||a.pending;
+  else $('[data-pause-companion]').checked=a.paused;
+  confirm.disabled=!a.id || state.busy || a.pending;
+  const replay=$('[data-act=rehearse]');
+  for(const b of [replay,...$$('[data-trial]')])b.disabled=!a.id||a.pending;
+  const label=a.running?'停止':a.played?'重播':'预览';
+  if(replay.dataset.label!==label){
+    replay.dataset.label=label;
+    replay.innerHTML=icon(a.running?'Pause':a.played?'RotateCcw':'Play',16)+label;
+  }
+  const reason=quietReason();
+  const audio=reason?[reason]:[];
+  if(!a.paused && options.motion!==3){
+    if(state.still || mq.matches)audio.push('已减少动态效果');
+    else if(!options.motion)audio.push('静谧模式');
+  }
+  if(!reason&&!options.effects)audio.push('提示音已关');
+  if(!state.hasVoicePack)audio.push('未装原声，显示文字问候');
+  else if(!reason && (!options.voice || !options.greet))audio.push('自动问候语音已关');
+  if(!audio.length)audio.push(a.id?'点「开始打字」，试试问候铃刚响就动笔的情形。':'点花签就能预览，选好后还可以单独试一段。');
+  const status=state.busy||a.failed?state.status:audio.join(' · ');
+  setText($('.audibility small'),status);
+  $('.audibility [data-act=voices]').hidden=state.hasVoicePack;
+  const sample=$('.audibility [data-act=sampleLine]');
+  sample.hidden=!state.hasVoicePack || !a.id || !!reason || (options.voice && options.greet);
+  sample.disabled=a.pending||state.busy;
+}
+function stopPerformance(finished=false) {
+  const a=audition;
+  if(!a?.running)return;
+  a.running=false;
+  for(const timer of a.timers)clearTimeout(timer);
+  a.timers.clear();
+  a.pages?.reset();
+  $('.fragments').replaceChildren();
+  for(const animation of $('.ribbon').getAnimations({subtree:true}))animation.cancel();
+  // A finished scene has already waited past the last page's tail.
+  // Do not send a stale stop when the next manual sample starts.
+  if(finished)effectActive=false;
+  else restingNote();
+  syncInvitation();
+}
+function previewScene(step,caption,detail) {
+  for(const b of $$('[data-trial]')){
+    if(Number(b.dataset.trial)===step)b.setAttribute('aria-current','step');
+    else b.removeAttribute('aria-current');
+  }
+  $('.heard').hidden=step===3;
+  $('.route').hidden=step!==3;
+  setText($('.heard'),caption);
+  setText($('.response'),detail);
+}
+function salutation(id) {
+  const key=options.greetClip;
+  if((options.style===1?shortClips:clips).includes(key))return key;
+  if(options.style===1)return 'hi';
+  if(id==='lively')return 'miss';
+  if(id==='gentle')return 'rely';
+  return rhythm.dailyLine(new Date().getHours());
+}
+function rehearse(id,start=0) {
+  const a=audition;
+  if(!a || !rhythm.styles.includes(id) || a.pending || document.hidden)return;
+  quiet();
+  a.id=id;
+  a.running=a.played=true;
+  syncInvitation();
+  const rule=rhythm.resolve(id),note=notes[id];
+  const later=(ms,action)=>{
+    const timer=setTimeout(()=>{
+      a.timers.delete(timer);
+      if(a===audition && a.running && !document.hidden)action();
+    },ms);
+    a.timers.add(timer);
+  };
+  const cue=key=>{if(!quietReason())effect(key)};
+  const line=key=>{
+    if(!quietReason()&&state.hasVoicePack&&options.voice&&options.greet)playClip(key);
+  };
+  const sparkle=(amount,landing=false)=>{
+    if(a.paused || reduced())return;
+    const crest=$('.ribbon svg'),fragments=$('.fragments');
+    if(landing){
+      fragments.replaceChildren();
+      for(const animation of crest.getAnimations())animation.cancel();
+    }
+    const lively=rule.typing==='keep';
+    motion(crest,[{transform:`rotate(${lively?-25:-8}deg) scale(${lively ? .55 : .87})`},{transform:'none'}],lively?550:380);
+    petals(fragments,amount,true,landing||options.petals,.34);
+  };
+  const pagesScene=()=>{
+    previewScene(3,'',note.turn);
+    const stops=$$('.route span');
+    stops.forEach(b=>b.className='');
+    let page;
+    a.pages=rhythm.sequence(key=>{
+      if(a.paused)return;
+      page.classList.add('ring');
+      cue(key);
+    });
+    stops.forEach((b,i)=>later(i*340,()=>{
+      page?.classList.remove('now');
+      page=b;
+      page.classList.add('now');
+      sparkle(rhythm.pagePetals(id,options.motion),true);
+      a.pages.arrive(id);
+    }));
+    later((stops.length-1)*340+rhythm.interval+850,()=>stopPerformance(true));
+  };
+  const waitingScene=()=>{
+    const talk=id==='lively'&&options.greetClip==='auto';
+    const sample=options.style===1?'mhm':'here';
+    const detail=talk?'等得久了，偶尔来陪你说句话。':
+      id==='gentle'?'把花签留给你，等你来拆。':'我会安静地陪着你，等这一页写完。';
+    previewScene(2,talk && state.hasVoicePack && options.voice && options.greet ? voice[sample] : rhythm.note(id),detail);
+    if(talk)line(sample);
+    sparkle(Math.ceil(rule.petals/2));
+    later(talk?Math.max(2050,1000*duration[sample]+120):1650,pagesScene);
+  };
+  if(start===3)return pagesScene();
+  if(start===2)return waitingScene();
+  const greeting=salutation(id),immediate=start===1,early=immediate&&options.effects;
+  previewScene(0,voice[greeting],id==='daily'?'早、午、晚，各有一句问候。':'打开一页新对话。');
+  sparkle(rule.petals);
+  cue('hello');
+  // The short lead-in is 296 ms. The typing chapter deliberately enters
+  // before it ends so the reserved and kept greetings can be compared.
+  if(!options.effects)line(greeting);
+  else if(!early||rule.typing==='keep')later(315,()=>line(greeting));
+  later(immediate?155:810,()=>{
+    const hush=rule.typing==='fade'||(rule.typing==='reserve'&&early);
+    if(hush)stopPlayers(true);
+    previewScene(1,hush?'第一行字落下了。':voice[greeting],early?note.early:note.typing);
+    if(rule.typing==='keep')sparkle(Math.ceil(rule.petals/2));
+  });
+  later(Math.max(2380,1000*duration[greeting]+440),waitingScene);
+}
+function acceptCompanion(skip=false) {
+  const a=audition;
+  if(!a||state.busy||a.pending||(!a.id&&!skip))return;
+  quiet();
+  if(a.first){
+    a.pending=true;
+    syncInvitation();
+    send('chooseCompanion',{id:skip?'skip':a.id});
+    return;
+  }
+  const value={};
+  if(a.chosen)value.companionship=a.id;
+  if(a.pauseEdited)value.companionPaused=a.paused;
+  dismiss();
+  patch('options',value);
 }
 const formTitle=(name,en)=>`<div class="formTitle"><i>${en}</i><h2>${name}</h2></div>`;
 function letter(){
@@ -326,8 +614,10 @@ function whispers(){
   const groups=[['轻声问候',['morning','welcome','day','miss','found','here']],['陪伴与收笔',['rely','finish','praise','rest','ears']],['语气词',shortClips]];
   const chooseClip=(key,title)=>`<label class="clip">${title}<select data-clip="${key}"></select></label>`;
   show('sounds',`${formTitle('悄悄话','Whispers')}
-    <div class="soundhead"><span>爱莉希雅 · 宴宁中文原声</span>${volume()}</div>
-    <div class="pack"><button data-act="voices">${icon('Download',15)}获取中文原声</button><small>从米哈游下载并校验，保存在本机。</small></div>
+    <div class="soundhead">
+      <div class="pack"><button data-act="voices">${icon('Download',15)}获取中文原声</button><small>从米哈游下载并校验，保存在本机。</small></div>
+      <span>爱莉希雅 · 宴宁中文原声</span>${volume()}
+    </div>
     <div class="soundPrefs">
       <section>
         ${toggle('options','voice','Codex 自动语音')}
@@ -336,9 +626,9 @@ function whispers(){
         ${chooseClip('greetClip','问候选段')}
         ${toggle('options','finish','任务完成')}
         ${chooseClip('finishClip','收笔选段')}
-        ${toggle('options','effects','提示音与纸声')}
+        ${toggle('options','effects','月露 · 水晶音效')}
         <div class="soundlist effects">
-          ${[['bloom','开场'],['paper','翻页'],['star','星光'],['wax','花印'],['close','收信'],['hello','问候'],['mark','书签'],['done','完成']].map(([id,name])=>`<button data-sfx="${id}">${icon('Play',14)}${name}</button>`).join('')}
+          ${sounds.map(([id,name])=>`<button data-sfx="${id}" aria-pressed="false" aria-label="试听${id.startsWith('page')?'切页音 · ':''}${name}" title="${id.startsWith('page')?'切页音 · ':''}${name}">${icon('Play',14)}${name}</button>`).join('')}
         </div>
       </section>
       <section>
@@ -378,24 +668,27 @@ function settings(){
     <div class="footnote"><small>启动偏好即时保存。对话沿用画集选图，场景画稿在应用后生效。</small><button data-act="close">${icon('Check',16)}完成</button></div>`,'启动设置');
 }
 function syncControls(){
-  $('#status').textContent=state.status;
+  setText($('#status'),state.status);
   $('#status').title=state.status;
+  const name=rhythm.resolve(options.companionship).name;
+  setText($('.companionLink span'),options.companionPaused?'已暂停 · '+name:name);
   const apply=$('[data-act=apply]');
-  apply.textContent=state.isElysia?'应用并打开 Codex':'切换到爱莉主题';
+  setText(apply,state.isElysia?'应用并打开 Codex':'切换到爱莉主题');
   for(const el of $$('[data-act=apply],[data-act=pause],[data-act=advanced],[data-act=voices]'))el.disabled=state.busy;
   const mode=$('[data-act=mode]');
-  mode.innerHTML=icon(options.mode==='auto'?'Monitor':night()?'Moon':'Sun');
+  setIcon(mode,options.mode==='auto'?'Monitor':night()?'Moon':'Sun');
   const modeDesc={auto:'跟随系统',day:'日间',night:'月下'};
   mode.title=modeDesc[options.mode]+'，切换到'+modeDesc[nextMode()];
   mode.setAttribute('aria-label',mode.title);
   for(const b of $$('[data-act=mute]')){
     b.title=album.muted?'取消工坊静音':'工坊静音';
     b.setAttribute('aria-label',b.title);
-    b.setAttribute('aria-pressed',album.muted);
-    b.innerHTML=icon(album.muted?'VolumeX':'Volume2');
+    pressed(b,album.muted);
+    setIcon(b,album.muted?'VolumeX':'Volume2');
   }
+  if(audition)syncInvitation();
   for(const b of $$('[data-pref]'))b.checked=state[b.dataset.scope][b.dataset.pref];
-  for(const b of $$('[data-setting]'))b.setAttribute('aria-pressed',String(options[b.dataset.setting])===b.dataset.val);
+  for(const b of $$('[data-setting]'))pressed(b,String(options[b.dataset.setting])===b.dataset.val);
   if(tab==='letter'){
     const secret=$('[data-act=secret]');
     secret.disabled=!state.easterEggs;
@@ -423,6 +716,8 @@ function syncControls(){
       select.dataset.style=options.style;
       select.replaceChildren(new Option('自动轮换','auto'),...list.map(id=>new Option(names[id]||voice[id],id)));
     }
+    const timed=select.dataset.clip==='greetClip'&&options.companionship==='daily'&&!options.style&&state.studioCaptions;
+    setText(select.options[0],timed?'随时段问候':'自动轮换');
     const selected=options[select.dataset.clip];
     select.value=list.includes(selected)?selected:'auto';
   }
@@ -442,7 +737,26 @@ function handle(action,b) {
       quiet();
       send(action==='apply'&&!state.isElysia?'elysia':action);
       break;
-    case 'voices':send('voices');break;
+    case 'companion':invitation();break;
+    case 'chooseCompanion':acceptCompanion();break;
+    case 'skipChoice':acceptCompanion(true);break;
+    case 'rehearse':if(audition.running)quiet();else rehearse(audition.id);break;
+    case 'sampleLine':{
+      if(b.hidden || !audition?.id || quietReason() || !state.hasVoicePack)break;
+      if(b.classList.contains('speaking')){quiet();restingNote();break}
+      const id=salutation(audition.id);
+      speak(id,b,false);
+      if(speaking===id){
+        previewScene(0,voice[id],'只听这一句，自动问候仍保持关闭。');
+        b.innerHTML=icon('Pause',15)+'停止试听';
+        b.setAttribute('aria-pressed','true');
+      }
+      break;
+    }
+    case 'voices':
+      quiet();
+      if(audition)audition.fetching=true;
+      send('voices');break;
     case 'play':speak(current().song,b,false);break;
     case 'mute':
       quiet();patch('album',{muted:!album.muted});
@@ -494,13 +808,22 @@ function handle(action,b) {
     case 'collection':gallery();break;
     case 'settings':settings();break;
     case 'sounds':whispers();break;
-    case 'close':dismiss();effect('close');break;
+    case 'close':
+      if(audition)dismiss();
+      else {dismiss();effect('close')}
+      break;
   }
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,[data-act]');
-  if(!b){if(e.target===panel)dismiss();return}
-  const {page,act,audio,choice,setting,val,sfx}=b.dataset;
+  if(!b){
+    if(e.target===panel){if(audition?.first)quiet();else dismiss()}
+    return;
+  }
+  if(b.disabled||panel.open&&!panel.contains(b))return;
+  const {page,act,audio,choice,setting,val,sfx,companion,trial}=b.dataset;
+  if(companion){audition.chosen=true;return rehearse(companion)}
+  if(trial!=null)return rehearse(audition.id,Number(trial));
   if(page!=null){
     if(panel.open){dismiss();turn(+page)}
     else if(+page!==index())turn(+page);
@@ -508,9 +831,12 @@ document.addEventListener('click',e=>{
   }
   else if(audio)speak(audio,b,false);
   else if(sfx){
+    const same=speaking===sfx;
     quiet();
-    if(album.muted||!options.effects||options.motion===3)tell('请打开提示音，并退出静音和沉浸模式');
-    else effect(sfx);
+    if(same||document.hidden)return;
+    if(!options.volume)tell('音量为零，调高后再试试');
+    else if(album.muted||!options.effects||options.motion===3)tell('请打开提示音，并退出静音和沉浸模式');
+    else playClip(sfx,b);
   }
   else if(choice){
     dismiss();
@@ -519,15 +845,25 @@ document.addEventListener('click',e=>{
     turn(idx,pages[idx].dark&&wantNight!==night()?(wantNight?'night':'day'):undefined);
   }
   else if(setting){
+    quiet();
     patch('options',{[setting]:['style','motion'].includes(setting)?Number(val):val});
     effect('wax');
   }
   else if(act)handle(act,b);
 });
-panel.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
+panel.addEventListener('cancel',e=>{
+  e.preventDefault();
+  if(audition?.first)quiet();else dismiss();
+});
 panel.addEventListener('change',e=>{
   const b=e.target,{scope,pref,clip,scene}=b.dataset;
-  if(pref){
+  if(b.hasAttribute('data-pause-companion')){
+    quiet();
+    audition.paused=b.checked;
+    audition.pauseEdited=true;
+    syncInvitation();
+  }else if(pref){
+    if(pref==='voice'||pref==='greet'||pref==='finish')quiet();
     patch(scope,{[pref]:b.checked});
     if(pref==='effects'){
       quiet();effect('star');
@@ -540,12 +876,17 @@ panel.addEventListener('input',e=>{
 });
 window.addEventListener('keydown',e=>{
   if(!state)return;
-  if(!sky.hidden){if(e.key==='Escape')leaveBook();return}
+  if(!sky.hidden&&!sky.classList.contains('away')){if(e.key==='Escape')leaveBook();return}
   if(e.metaKey||e.ctrlKey||e.altKey||e.target.matches('input,select,textarea')||e.repeat)return;
   if(['ArrowLeft','ArrowRight'].includes(e.key)){
     const dir=e.key==='ArrowLeft'?-1:1;
     if(!panel.open){e.preventDefault();turn(index()+dir)}
     else if(tab==='full'&&!$('.zoomed'))handle(dir<0?'prevfull':'nextfull');
+    else if(tab==='companion'&&e.target.matches('[data-companion]')){
+      e.preventDefault();
+      const list=$$('[data-companion]');
+      list[(list.indexOf(e.target)+dir+list.length)%list.length].focus();
+    }
   }
 });
 let origin;
@@ -569,12 +910,34 @@ window.stopAtelier=()=>{
 window.receiveAtelier=next=>{
   const first=!state;
   const upgraded=next.studioCaptions && !state?.studioCaptions;
+  const settingsChanged=!first&&(
+    state.hasVoicePack!==next.hasVoicePack || album.muted!==next.album.muted || state.still!==next.still ||
+    ['companionship','companionPaused','volume','style','effects','voice','greet','greetClip','motion','petals'].some(key=>options[key]!==next.options[key])
+  );
+  if(audition?.running && next.status!==state.status && !next.busy)audition.failed=true;
+  if(settingsChanged||upgraded&&!first)quiet();
   state=next;options=state.options;album=state.album;
+  if(audition?.first && !state.needsInvitation)dismiss();
+  if(audition){
+    if(audition.fetching&&!state.busy){
+      audition.fetching=false;
+      audition.failed=!state.hasVoicePack;
+    }
+    if(audition.pending&&!state.busy){
+      audition.pending=false;
+      audition.failed=true;
+    }
+    if(!audition.pauseEdited)audition.paused=options.companionPaused;
+    if(!audition.first&&!audition.chosen&&audition.id!==options.companionship){
+      audition.id=options.companionship;
+      restingNote();
+    }
+  }
   if(upgraded){
     Object.assign(voice,state.studioCaptions);
     Object.assign(duration,state.studioDurations);
     if(!first) {
-      $('#copy h2').textContent=voice[current().song];
+      setText($('.spoken'),voice[current().song]);
       if(tab==='sounds') whispers();
     }
   }
@@ -583,6 +946,7 @@ window.receiveAtelier=next=>{
   sync();
 };
 window.addEventListener('blur',quiet);
+window.addEventListener('pagehide',quiet);
 document.addEventListener('visibilitychange',()=>{
   if(!state)return;
   if(document.hidden)window.stopAtelier();

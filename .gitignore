@@ -12,10 +12,15 @@ voices-v1/
 voices-v2/
 Engine/assets/elysia-v5/*.wav
 !Engine/assets/elysia-v5/hello.wav
+!Engine/assets/elysia-v5/page.wav
+!Engine/assets/elysia-v5/pageLive.wav
+!Engine/assets/elysia-v5/pageSoft.wav
 !Engine/assets/elysia-v5/done.wav
+!Engine/assets/elysia-v5/attention.wav
 !Engine/assets/elysia-v5/mark.wav
 !Engine/assets/elysia-v5/bloom.wav
 !Engine/assets/elysia-v5/close.wav
 !Engine/assets/elysia-v5/paper.wav
 !Engine/assets/elysia-v5/star.wav
 !Engine/assets/elysia-v5/wax.wav
+__pycache__/

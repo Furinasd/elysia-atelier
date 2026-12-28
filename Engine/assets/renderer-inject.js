@@ -1,8 +1,7 @@
 ((cssText, artDataUrl, videoDataUrl, elysiaChibiDataUrl, elysiaCursorDataUrl, elysiaShellPixelDataUrl,
   elysiaWorkRootDataUrl, elysiaWorkCreateDataUrl, elysiaWorkResearchDataUrl,
-  elysiaWorkAutomationDataUrl, elysiaCodexCapabilitiesDataUrl, themeConfig) => {
+  elysiaWorkAutomationDataUrl, elysiaCodexCapabilitiesDataUrl, themeConfig, pack) => {
   /* ELYSIA_MODULES */
-  const pack = __ELY_PACK_JSON__;
   const STATE_KEY = "__CODEX_DREAM_SKIN_STATE__";
   const DISABLED_KEY = "__CODEX_DREAM_SKIN_DISABLED__";
   const STYLE_ID = "codex-dream-skin-style";
@@ -52,19 +51,24 @@
     ? previous.lastKnownProductMode
     : "";
   const preparedObjectUrls = [];
-  let letterFont;
+  let letterFont, bellBlob;
   const decodeAsset = dataUrl => {
-    const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+    const encoded = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded);
+    const binary = atob(encoded);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
     return bytes;
   };
+  const registerBlob = (blob, preparing = true) => {
+    const objectUrl = URL.createObjectURL(blob);
+    if (preparing) preparedObjectUrls.push(objectUrl);
+    return objectUrl;
+  };
   const dataUrlToObjectUrl = (dataUrl, fallbackMime, preparing = true) => {
     if (!dataUrl) return null;
     const mime = /^data:([^;,]+)/.exec(dataUrl)?.[1] || fallbackMime;
-    const objectUrl = URL.createObjectURL(new Blob([decodeAsset(dataUrl)], { type: mime }));
-    if (preparing) preparedObjectUrls.push(objectUrl);
-    return objectUrl;
+    return registerBlob(new Blob([decodeAsset(dataUrl)], { type: mime }), preparing);
   };
   const extras = {};
   let artUrl = null;
@@ -86,8 +90,16 @@
     artUrl = dataUrlToObjectUrl(artDataUrl, "image/png");
     for (const [key, source] of Object.entries(pack?.assets || {})) {
       if (key === "pinyon") letterFont = new FontFace("ElyLetter", decodeAsset(source));
-      else extras[key] = dataUrlToObjectUrl(source);
+      else if (key === "attention" && source) {
+        // One backing store for both playback paths. A hidden renderer may
+        // defer loading an object URL even after the first user gesture.
+        bellBlob = new Blob([decodeAsset(source)], {type:"audio/wav"});
+        extras[key] = registerBlob(bellBlob);
+      } else extras[key] = dataUrlToObjectUrl(source);
     }
+    // The renderer owns the decoded URLs. Keep preferences and captions,
+    // but let the temporary encoded files go with the call's arguments.
+    if (pack) delete pack.assets;
     videoUrl = dataUrlToObjectUrl(videoDataUrl, "video/mp4");
     elysiaWorkRootUrl = dataUrlToObjectUrl(elysiaWorkRootDataUrl, "image/png");
     elysiaChibiUrl = dataUrlToObjectUrl(elysiaChibiDataUrl, "image/png") || elysiaWorkRootUrl;
@@ -104,6 +116,7 @@
   if (previous?.observer) previous.observer.disconnect();
   if (previous?.timer) clearInterval(previous.timer);
   if (previous?.scheduler?.timeout) clearTimeout(previous.scheduler.timeout);
+  if (previous?.scheduler?.layout) clearTimeout(previous.scheduler.layout);
   if (previous?.resizeHandler) window.removeEventListener("resize", previous.resizeHandler);
   if (previous?.visibilityHandler) document.removeEventListener("visibilitychange", previous.visibilityHandler);
   if (previous?.mediaHandler && previous?.mediaQuery) {
@@ -141,6 +154,8 @@
   let performanceModeActive = false;
   let performanceMetrics = null;
   let performanceThread = null;
+  let performanceConversation = null;
+  let performanceProvisional = false;
   let performanceCheckedAt = 0;
   let cursorController = null;
   let petOverlayActionBridge = null;
@@ -807,7 +822,10 @@
   const ensureFullAccessBanner = () => {
     const normalizedText = (node) => (node?.innerText || node?.textContent || "")
       .replace(/\s+/g, " ").trim();
+    // innerText can force layout of offscreen turns. Only ask for rendered
+    // text on plausible candidates, then retain the exact banner checks.
     const hideButton = [...document.querySelectorAll("button")].find((button) =>
+      /Hide|隐藏/i.test(button.textContent) &&
       /^(Hide from this session|Hide for this session|本次会话隐藏|在此会话中隐藏|对此会话隐藏)$/.test(
         normalizedText(button)
       ));
@@ -1079,11 +1097,15 @@
     setStyle(root, "--dream-skin-project-label", cssString(THEME.projectLabel || "◉  选择项目"));
   };
 
-  const updatePerformanceMode = (root, shellMain, thread) => {
+  const updatePerformanceMode = (root, shellMain, thread, conversation, landed = false) => {
     if (!thread) {
+      clearTimeout(scheduler.layout);
+      scheduler.layout = null;
       performanceModeActive = false;
       performanceMetrics = null;
       performanceThread = null;
+      performanceConversation = null;
+      performanceProvisional = false;
       performanceCheckedAt = 0;
       setClass(root, "dream-skin-performance-mode", false);
       removeAttribute(root, "data-dream-performance");
@@ -1091,24 +1113,70 @@
     }
 
     const now = performance.now();
-    if (thread === performanceThread && now - performanceCheckedAt < 1250) return;
+    // A cached scroller can be reused by React. Share the desk's route
+    // lookup and keep this transient ID out of the exposed metrics.
+    const same = thread === performanceThread &&
+      !(conversation && performanceConversation && conversation !== performanceConversation);
+    const reused = !same && thread === performanceThread;
+    if (!same || conversation) performanceConversation = conversation || null;
+    const age = now - performanceCheckedAt;
+    // The first mount often contains just a short placeholder. Never
+    // throttle a clear height crossing. Recheck other growth once after
+    // layout settles, even if no further DOM changes arrive.
+    const scrollHeight = Math.round(thread.scrollHeight || 0);
+    const crosses = performanceModeActive
+      ? scrollHeight < 8500 && performanceMetrics.scrollHeight >= 8500
+      : scrollHeight >= 16000 && (performanceMetrics?.scrollHeight ?? 0) < 16000;
+    const review = delay => {
+      if (scheduler.layout || backgroundModeActive) return;
+      scheduler.layout = setTimeout(() => {
+        scheduler.layout = null;
+        if (performanceThread === thread && thread.isConnected && !backgroundModeActive) {
+          updatePerformanceMode(root, shellMain, thread);
+        }
+      }, Math.ceil(delay) + 1);
+    };
+    const newLayout = performanceProvisional && scrollHeight !== performanceMetrics.scrollHeight;
+    if (!landed && same && age < 1250 && !crosses && !newLayout) {
+      review(1250 - age);
+      return;
+    }
+    clearTimeout(scheduler.layout);
+    scheduler.layout = null;
     performanceThread = thread;
     performanceCheckedAt = now;
 
-    const scrollHeight = Math.round(thread.scrollHeight || 0);
     const nodeCount = thread.querySelectorAll("*").length;
-    const imageCount = shellMain.querySelectorAll("img").length;
-    const dataImageCount = [...shellMain.querySelectorAll("img")]
+    const images = thread.querySelectorAll("img");
+    const imageCount = images.length;
+    const dataImageCount = [...images]
       .filter((image) => image.currentSrc?.startsWith("data:") || image.src?.startsWith("data:")).length;
 
     const enter = scrollHeight >= 16000 || imageCount >= 14 ||
       (scrollHeight >= 10000 && (nodeCount >= 1900 || imageCount >= 8));
-    const remain = enter || scrollHeight >= 12000 || imageCount >= 10 ||
-      (scrollHeight >= 8500 && nodeCount >= 1600);
+    // Exit hysteresis belongs to this conversation, never to a newly
+    // mounted medium-length page opened from a longer one.
+    const remain = enter || (same && !performanceProvisional && (scrollHeight >= 12000 || imageCount >= 10 ||
+      (scrollHeight >= 8500 && nodeCount >= 1600)));
+    // The new composer can precede its content. Protect a still-visible
+    // old long page but don't transfer its lower exit threshold to the new
+    // one. One settled sample also handles a fixed-height image swap.
+    performanceProvisional = reused && enter && scrollHeight === performanceMetrics.scrollHeight &&
+      nodeCount === performanceMetrics.nodeCount && imageCount === performanceMetrics.imageCount;
+    if (performanceProvisional) review(1250);
     performanceModeActive = performanceModeActive ? remain : enter;
     performanceMetrics = { scrollHeight, nodeCount, imageCount, dataImageCount };
     setClass(root, "dream-skin-performance-mode", performanceModeActive);
     setAttribute(root, "data-dream-performance", performanceModeActive ? "active" : "full");
+  };
+
+  // A route can report its composer while the previous page or a skeleton
+  // is still mounted. Only the first verified response pays for this rescan.
+  const reviewTurn = (thread, id) => {
+    if (thread !== performanceThread || id !== performanceConversation ||
+        backgroundModeActive || idleModeActive) return false;
+    updatePerformanceMode(document.documentElement, null, thread, id, true);
+    return !performanceModeActive;
   };
 
   const findShellMain = () =>
@@ -1762,12 +1830,12 @@
     const shellMain = findShellMain();
     const productMode = detectProductMode();
     // Cached routes, inert previews and call transcripts are not live chats.
-    const visiblePane = node => node.checkVisibility() && node.clientHeight > 0 &&
+    const visiblePane = node => node.checkVisibility() && node.clientHeight > 0 && node.clientWidth > 0 &&
       !node.closest('[aria-hidden="true"],[inert]');
     const dot = shellMain && [...shellMain.querySelectorAll(
       '.messaging-root.messaging-embedded:not([data-floating]) .thread-pane [data-role="messages-scroll"]'
     )].find(node => visiblePane(node) && (
-      node.querySelector('article[data-dot-message="true"]') ||
+      [...node.querySelectorAll('article[data-dot-message="true"]')].some(visiblePane) ||
       [...document.querySelectorAll('[data-orbit-profile-trigger], [data-sidebar-destination^="builtin:orbit:"][aria-current="page"]')].some(visiblePane)
     ));
     const homeLayout = dot ? null : shellMain && [...shellMain.querySelectorAll('[class~="group/home-composer-layout"]')]
@@ -1776,7 +1844,7 @@
       .find(node => !node.closest(".messaging-root") && visiblePane(node));
     const recognizedProduct = productMode === "codex" || productMode === "chatgpt";
     const settingsOpen = [...document.querySelectorAll('nav[aria-label="设置"],nav[aria-label="Settings"]')]
-      .some(nav => nav.checkVisibility());
+      .some(nav => visiblePane(nav) && !nav.closest('[role="dialog"],[popover]'));
     const pluginCards = settingsOpen && shellMain && [...shellMain.querySelectorAll('a[data-discover][aria-labelledby]')].some(visiblePane);
     const customizeOpen = !settingsOpen && [...document.querySelectorAll(
       ':is([data-sidebar-destination="builtin:customize"],[data-sidebar-destination="builtin:skills"])[aria-current="page"]'
@@ -1856,7 +1924,6 @@
       style.dataset.dreamSkinVersion = VERSION;
     }
 
-    updatePerformanceMode(root, shellMain, thread);
     const homeIndicator = shellMain?.querySelector('[data-testid="home-icon"]');
     const homeSignal = shellMain?.querySelector('[data-feature="game-source"]') ||
       shellMain?.querySelector('.group\\/home-suggestions');
@@ -1872,6 +1939,9 @@
     const homeMode = !home || productMode === "unknown" ? "" :
       productMode === "codex" ? "codex" :
         (activeComposerMode === "chat" || activeComposerMode === "work" ? activeComposerMode : nativeSuggestions?.querySelector("button") ? "work" : "chat");
+    const route = compact && desk ?
+      elyRouteKey({home:artworkPage ? homeLayout : null, homeMode, thread, dot, auxiliaryPage}) : null;
+    updatePerformanceMode(root, shellMain, thread, route?.page === "task" ? route.id : undefined);
     const workView = homeMode === "work" ? detectWorkView(nativeSuggestions) : "";
     setAttribute(root, "data-dream-product-mode", productMode);
     for (const candidate of document.querySelectorAll('[role="main"].dream-skin-home')) {
@@ -1947,7 +2017,7 @@
     dismissChatProjectConflict(home, homeMode);
     ensureDiffShadowStyles();
     ensureFullAccessBanner();
-    desk?.refresh({compact, main:shellMain, home:artworkPage ? homeLayout : null, homeMode, titleHost, thread, dot, auxiliaryPage});
+    desk?.refresh({compact, main:shellMain, home:artworkPage ? homeLayout : null, homeMode, titleHost, thread, dot, auxiliaryPage, route});
     petOverlayActionBridge?.update?.();
 
     if (!shellMain || !document.body) return;
@@ -2116,6 +2186,7 @@
     state?.observer?.disconnect();
     if (state?.timer) clearInterval(state.timer);
     if (state?.scheduler?.timeout) clearTimeout(state.scheduler.timeout);
+    if (state?.scheduler?.layout) clearTimeout(state.scheduler.layout);
     if (state?.resizeHandler) window.removeEventListener("resize", state.resizeHandler);
     if (state?.visibilityHandler) document.removeEventListener("visibilitychange", state.visibilityHandler);
     state?.powerController?.destroy?.();
@@ -2140,13 +2211,26 @@
     return true;
   };
 
-  const scheduler = { timeout: null };
-  const scheduleEnsure = () => {
-    if (backgroundModeActive || scheduler.timeout) return;
+  const scheduler = { timeout: null, layout:null, fast:false };
+  const scheduleEnsure = (route = false, textOnly = false) => {
+    if (backgroundModeActive) return;
+    const fast = route === true && pack && !idleModeActive;
+    // A control or route change always upgrades a queued text-only check.
+    if (scheduler.timeout && !textOnly) scheduler.textOnly = false;
+    if (scheduler.timeout) {
+      if (!fast || scheduler.fast) return;
+      clearTimeout(scheduler.timeout);
+    }
+    scheduler.fast = fast;
+    scheduler.textOnly = textOnly;
     scheduler.timeout = setTimeout(() => {
       scheduler.timeout = null;
+      if (scheduler.textOnly && performanceThread?.isConnected) {
+        updatePerformanceMode(document.documentElement, null, performanceThread);
+        return;
+      }
       ensure();
-    }, idleModeActive ? 900 : 180);
+    }, fast ? 16 : idleModeActive ? 900 : 180);
   };
   const isThemeOwnedTarget = (target) => {
     const element = target?.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
@@ -2155,16 +2239,43 @@
     return [CURSOR_ID, CHROME_ID, VIDEO_ID, STYLE_ID].some((id) =>
       element.id === id || Boolean(element.closest?.(`#${id}`)));
   };
-  const observer = new MutationObserver((mutations) => {
-    if (mutations.every((mutation) => isThemeOwnedTarget(mutation.target))) return;
-    scheduleEnsure();
+  // Observe the fallback markers used by elyRouteKey even when the host
+  // reuses the visible container without adding a child.
+  const routeAttributes = [
+    "data-above-composer-conversation-id", "data-response-update-thread",
+    "data-response-annotation-conversation", "data-conversation-id",
+    "data-app-action-sidebar-thread-active", "aria-current"
+  ];
+  const observer = new MutationObserver((records) => {
+    // The host updates head links even on a stationary thread. They cannot
+    // carry route or control state. Keep style removal and mixed batches.
+    const mutations = records.filter(change => !isThemeOwnedTarget(change.target) &&
+      !(change.type === "childList" && change.target.nodeName === "HEAD" &&
+        [...change.addedNodes, ...change.removedNodes].every(node => node.nodeName === "LINK")));
+    if (!mutations.length) return;
+    const route = desk && mutations.some(change =>
+      routeAttributes.includes(change.attributeName) ||
+      ((change.attributeName === "inert" || change.attributeName === "aria-hidden") &&
+        change.target.matches("main,[data-route],.thread-scroll-container")) ||
+      (change.addedNodes.length && [...change.addedNodes].some(node =>
+        node.matches?.('main,.thread-scroll-container,[class~="group/home-composer-layout"],[data-above-composer-conversation-id]'))));
+    // Streaming Markdown often replaces a text node on every chunk. No
+    // controls changed. Cached threads can update too. Only the active
+    // scroller needs a height check for wrapping across a budget threshold.
+    const textOnly = !route && desk && performanceThread?.isConnected && mutations.every(change =>
+      change.type === "childList" &&
+      change.target.closest?.("[data-markdown-text-style],.markdown") &&
+      change.target.closest?.(".thread-scroll-container") &&
+      [...change.addedNodes, ...change.removedNodes].every(node => node.nodeType === Node.TEXT_NODE));
+    scheduleEnsure(route, Boolean(textOnly));
   });
   const observerOptions = {
     childList: true,
     subtree: true,
     attributes: true,
     attributeFilter: ["class", "data-theme", "data-appearance", "data-color-mode", "data-reduced-motion",
-      "data-final-response", "data-talvt-turn-state", "aria-label", "inert", "aria-hidden", "aria-current", "data-dot-message", "data-orbit-profile-trigger"],
+      ...routeAttributes, "data-final-response", "data-talvt-turn-state", "aria-label",
+      "inert", "aria-hidden", "data-dot-message", "data-orbit-profile-trigger"],
   };
   let observerConnected = false;
   const observePage = () => {
@@ -2239,6 +2350,8 @@
       stopIdleTimer();
       if (backgroundModeActive) {
         if (scheduler.timeout) clearTimeout(scheduler.timeout);
+        clearTimeout(scheduler.layout);
+        scheduler.layout = null;
         scheduler.timeout = null;
         disconnectPageObserver();
         pauseVideo();
@@ -2318,7 +2431,7 @@
   } catch {}
 
   if (pack && !quickWindow) desk = createElyDesk({
-    prefs:pack.prefs, bank:pack.audio, letterFont, urls:{...extras,back:artUrl}, ensure, cleanup, key:STATE_KEY,
+    prefs:pack.prefs, bank:pack.audio, letterFont, bellBlob, reviewTurn, urls:{...extras,back:artUrl}, ensure, cleanup, key:STATE_KEY,
     loadPortrait: source => dataUrlToObjectUrl(source, "image/png", false)
   });
   window[STATE_KEY] = {
@@ -2361,4 +2474,4 @@
   };
   ensure();
   return { installed: true, version: VERSION, themeId: THEME.id || "custom", shell: detectShellMode() };
-})(__DREAM_SKIN_CSS_JSON__, __DREAM_SKIN_ART_JSON__, __DREAM_SKIN_VIDEO_JSON__, __ELYSIA_CHIBI_JSON__, __ELYSIA_CURSOR_JSON__, __ELYSIA_SHELL_PIXEL_JSON__, __ELYSIA_WORK_ROOT_JSON__, __ELYSIA_WORK_CREATE_JSON__, __ELYSIA_WORK_RESEARCH_JSON__, __ELYSIA_WORK_AUTOMATION_JSON__, __ELYSIA_CODEX_CAPABILITIES_JSON__, __DREAM_SKIN_THEME_JSON__)
+})
