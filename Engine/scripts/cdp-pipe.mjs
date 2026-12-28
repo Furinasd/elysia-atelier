@@ -130,15 +130,29 @@ class PageSession extends EventEmitter {
     if (this.closed) return Promise.reject(new Error("Page detached"));
     return this.browser.send(method, params, this.id);
   }
-  async evaluate(expression) {
-    // Check in the same renderer evaluation as the action. A tab may navigate
-    // between enumeration, attach, probing, and a later load/slider callback.
-    const guarded = `(function(){if(!(${officialPage.toString()})(location.href))throw Error("Unsupported page");return (${expression.trim().replace(/;$/, "")});})()`;
-    const result = await this.send("Runtime.evaluate", {
-      expression: guarded, awaitPromise: true, returnByValue: true, userGesture: false,
-    });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-    return result.result?.value;
+  async evaluate(expression, values) {
+    // Check the document inside each operation, including invocation after
+    // a navigation. No window global is used to stage the program or data.
+    const guard = `if(!(${officialPage.toString()})(location.href))throw Error("Unsupported page");`;
+    const guarded = `(function(){${guard}return (${expression.trim().replace(/;$/, "")});})()`;
+    const run = async (method, params) => {
+      const result = await this.send(method, {...params, awaitPromise:true, userGesture:false});
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+      return result.result;
+    };
+    const program = await run("Runtime.evaluate", {expression: guarded, returnByValue: values === undefined});
+    if (values === undefined) return program?.value;
+    if (program?.type !== "function" || !program.objectId) throw new Error("Expected renderer function");
+    const {objectId} = program;
+    try {
+      const result = await run("Runtime.callFunctionOn", {
+        objectId, functionDeclaration: `function(...args){${guard}return this(...args)}`,
+        arguments: values.map(value => ({value})), returnByValue:true,
+      });
+      return result?.value;
+    } finally {
+      if (!this.closed) await this.send("Runtime.releaseObject", {objectId});
+    }
   }
   close() {
     if (this.closed) return;

@@ -60,7 +60,7 @@ enum VoicePack {
     ]
     static let ids = Set(clips.map(\.id))
     static let files = clips.map { filename($0.id) }
-    static let effects: Set<String> = ["bloom", "paper", "wax", "star", "close", "mark", "hello", "done"]
+    static let effects: Set<String> = ["bloom", "paper", "wax", "star", "close", "mark", "hello", "done", "attention", "page", "pageLive", "pageSoft"]
     static func filename(_ id: String) -> String { id + ".wav" }
     static func legacyName(_ file: String) -> String { file == "welcome.wav" ? "welcome.mp3" : file }
 

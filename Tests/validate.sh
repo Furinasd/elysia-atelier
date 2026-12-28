@@ -33,6 +33,7 @@ required_files=(
   "PROJECT_STATUS.md"
   "Sources/Album.swift"
   "Engine/assets/album/index.html"
+  "Engine/runtime.list"
   "Info.plist"
   "build-app.sh"
   "Engine/assets/theme.css"
@@ -55,11 +56,44 @@ if [ -z "$NODE_BIN" ] && [ -x "/Applications/ChatGPT.app/Contents/Resources/cua_
 fi
 [ -n "$NODE_BIN" ] || { echo "Node.js runtime not found" >&2; exit 1; }
 
-"$NODE_BIN" --test "$REPO_ROOT/Tests/audio.mjs" "$REPO_ROOT/Tests/completion.mjs"
+"$NODE_BIN" --test "$REPO_ROOT/Tests/audio.mjs" "$REPO_ROOT/Tests/completion.mjs" "$REPO_ROOT/Tests/usage.mjs" "$REPO_ROOT/Tests/settings.mjs" "$REPO_ROOT/Tests/performance.mjs" "$REPO_ROOT/Tests/renderer.mjs"
 cmp "$REPO_ROOT/Engine/assets/theme.css" "$REPO_ROOT/Engine/assets/dream-skin.css"
-for file in "$REPO_ROOT"/Engine/assets/*.js "$REPO_ROOT"/Engine/assets/album/*.js "$REPO_ROOT"/Engine/scripts/*.mjs; do
+for file in "$REPO_ROOT"/Engine/assets/*.js "$REPO_ROOT"/Engine/assets/album/*.js "$REPO_ROOT"/Engine/scripts/*.mjs \
+  "$REPO_ROOT"/Tests/Canary/*.mjs "$REPO_ROOT"/Tests/Album/*.{js,mjs}; do
   "$NODE_BIN" --check "$file"
 done
+python3 - "$REPO_ROOT" <<'PY'
+import ast, json, pathlib, re, sys, wave
+root = pathlib.Path(sys.argv[1])
+for folder in ['Tests', 'Tests/Canary', 'Design/Audio']:
+    for file in (root / folder).glob('*.py'):
+        ast.parse(file.read_text(), filename=str(file))
+
+effects = {f.stem for f in (root/'Engine/assets/elysia-v5').glob('*.wav')}
+swift = (root/'Sources/VoicePack.swift').read_text().split('static let effects: Set<String> = [', 1)[1].split(']', 1)[0]
+js = (root/'Engine/scripts/injector.mjs').read_text().split('const media = {', 1)[1].split('};', 1)[0]
+assert len(effects) == 12
+assert effects == set(re.findall(r'"(\w+)"', swift))
+assert effects == set(re.findall(r'(\w+):"audio/wav"', js))
+manifest = (root/'assets.sha256').read_text().splitlines()
+runtime = (root/'Engine/runtime.list').read_text().splitlines()
+assert runtime == sorted(set(runtime))
+assert not set(runtime).intersection(line.split('  ',1)[1] for line in manifest)
+for name in runtime:
+    assert re.fullmatch(r'Engine/(?:LICENSE|NOTICE\.md|assets/[\w-]+(?:-theme\.json|\.js|\.css)|scripts/[\w-]+\.(?:mjs|sh))', name), name
+    assert (root/name).is_file() and not (root/name).is_symlink(), name
+assert effects == {pathlib.Path(line.split("  ",1)[1]).stem for line in manifest if "  Engine/assets/elysia-v5/" in line and line.endswith('.wav')}
+album = (root/'Engine/assets/album/album.js').read_text()
+seconds = json.loads(album.split('const effectSeconds=', 1)[1].split(';', 1)[0])
+assert seconds.keys() == effects
+for clip in sorted(effects):
+    with wave.open(str(root / 'Engine/assets/elysia-v5' / (clip+'.wav'))) as sound:
+        assert (sound.getnchannels(), sound.getsampwidth(), sound.getframerate()) == (2,2,44100), clip
+        assert abs(sound.getnframes() - seconds[clip]*sound.getframerate()) <= 1, clip
+        pcm = sound.readframes(sound.getnframes())
+        assert len(pcm) == sound.getnframes()*4 and any(pcm), clip
+        assert pcm[:4] == pcm[-4:] == bytes(4), clip
+PY
 for file in "$REPO_ROOT"/Engine/scripts/*.sh "$REPO_ROOT"/{build-app,setup-signing}.sh; do
   bash -n "$file"
 done
@@ -73,7 +107,7 @@ done
 import assert from 'node:assert/strict';
 import {defaults, validated, pictures, nightPictures, voices} from './Engine/scripts/elysia-settings.mjs';
 import {existsSync} from 'node:fs';
-const {greetClip, finishClip, homePic, dotPic, ...legacy} = defaults;
+const {greetClip, finishClip, homePic, dotPic, companionship, companionPaused, ...legacy} = defaults;
 assert.deepEqual(validated(legacy), defaults);
 assert.equal(new Set(voices).size, 16);
 assert.equal(new Set(pictures).size, 7);
@@ -90,7 +124,7 @@ for (const id of voices) {
   assert.equal(result.finishClip, id);
 }
 for (const patch of [{pic:'../cat'}, {homePic:'billet'}, {dotPic:'../cat'}, {mode:'blue'}, {volume:-1}, {volume:1.1},
-                     {greetClip:'no-file'}, {finishClip:'../test'}, {motion:4}]) {
+                     {greetClip:'no-file'}, {finishClip:'../test'}, {motion:4}, {companionship:'unknown'}, {companionPaused:'yes'}]) {
   assert.throws(() => validated({...legacy, ...patch}));
 }
 JS

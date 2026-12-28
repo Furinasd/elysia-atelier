@@ -21,6 +21,10 @@ APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$
 APP_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$ROOT/Info.plist")"
 MIN_MACOS="$(/usr/bin/plutil -extract LSMinimumSystemVersion raw "$ROOT/Info.plist")"
 SWIFT_TARGET="$(uname -m)-apple-macosx$MIN_MACOS"
+# Keep Swift and its SDK together even when a parent command (such as
+# /usr/bin/python3) exported the standalone Command Line Tools SDK.
+SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export SDKROOT
 COMMON_VERSION="$(/usr/bin/sed -n 's/^SKIN_VERSION="\([^"]*\)"$/\1/p' "$ROOT/Engine/scripts/common-macos.sh")"
 INJECTOR_VERSION="$(/usr/bin/sed -n 's/^const SKIN_VERSION = "\([^"]*\)";$/\1/p' "$ROOT/Engine/scripts/injector.mjs")"
 
@@ -68,16 +72,28 @@ xcrun clang -target "$SWIFT_TARGET" -fobjc-arc -Wall -O2 "$ROOT/Sources/CodexPro
   -framework AppKit -framework Security -o "$HELPER"
 codesign --force --sign "$SIGNER" --identifier io.github.furinasd.elysia-atelier.process "$HELPER"
 codesign --verify --strict "$HELPER"
+LINK="$APP/Contents/Helpers/PetalLink"
+xcrun clang -target "$SWIFT_TARGET" -fobjc-arc -Wall -Werror -O2 "-DPETAL_LEAF=\"$SIGNER\"" \
+  "$ROOT/Sources/PetalLink.m" -framework Foundation -framework Security -o "$LINK"
+codesign --force --sign "$SIGNER" --identifier io.github.furinasd.elysia-atelier.petal-server "$LINK"
+codesign --verify --strict "$LINK"
 xcrun swiftc -target "$SWIFT_TARGET" -parse-as-library "$ROOT/Sources/ElysiaAtelier.swift" "$ROOT/Sources/VoicePack.swift" "$ROOT/Sources/Album.swift" \
   -o "$APP/Contents/MacOS/ElysiaAtelier" \
   -framework SwiftUI -framework AppKit -framework AVFoundation -framework WebKit -O
 cp "$ROOT/Info.plist" "$APP/Contents/Info.plist"
+# A private build may opt into a first style. Release builds never infer
+# this from an account name, the device model or an installed desktop pet.
+if [ "${ELYSIA_LOCAL_COMPANION:-}" = lively ] && [ "$BUILD_ONLY" = true ]; then
+  /usr/libexec/PlistBuddy -c 'Add :AtelierInitialCompanion string lively' "$APP/Contents/Info.plist"
+fi
 # Only copy verified release assets, never imported audio or local working files.
 resources="$APP/Contents/Resources"
 mkdir -p "$resources/Engine/scripts" "$resources/Engine/assets"
-cp "$ROOT/Engine/"{LICENSE,NOTICE.md} "$resources/Engine/"
-cp "$ROOT/Engine/assets/"*.{js,css,json} "$resources/Engine/assets/"
-cp "$ROOT/Engine/scripts/"*.{mjs,sh} "$resources/Engine/scripts/"
+# Runtime code has an explicit list separate from the checksummed artwork.
+# Globbing *.json or *.js also picked up local settings and experiments.
+while IFS= read -r file; do
+  cp "$ROOT/$file" "$resources/$file"
+done < "$ROOT/Engine/runtime.list"
 while read -r digest file; do
   [[ "$file" = Engine/assets/* ]] || continue
   mkdir -p "$resources/$(dirname "$file")"

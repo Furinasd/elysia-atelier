@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { additionalArt, bindOptions, loadVoices, nightPictures, readSettings, receiveOptions } from "./elysia-settings.mjs";
+import { PetalHub } from "./petal-link.mjs";
 import { BrowserPipe } from "./cdp-pipe.mjs";
 import { delay, readData, json, save, request, stateFile, requestFile, stateRoot, themeDir } from "./session-control.mjs";
 import { fileURLToPath } from "node:url";
@@ -12,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 // Keep the injected runtime version aligned with the workshop bundle.
-const SKIN_VERSION = "5.2.5";
+const SKIN_VERSION = "6.0.0";
 let browser;
 const MAX_ART_BYTES = 16 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 128 * 1024 * 1024;
@@ -333,7 +334,8 @@ async function elysiaPack(theme) {
   const artwork = prefs.mode === "auto" ? new Set([day, night]) : [prefs.mode === "night" ? night : day];
   for (const id of artwork) if (id !== "back") assets[id] = await readPortrait(id);
   const media = {seal:"image/png",
-    hello:"audio/wav", mark:"audio/wav", done:"audio/wav",
+    page:"audio/wav", pageLive:"audio/wav", pageSoft:"audio/wav", bloom:"audio/wav",
+    hello:"audio/wav", mark:"audio/wav", done:"audio/wav", attention:"audio/wav",
     paper:"audio/wav", close:"audio/wav", wax:"audio/wav", star:"audio/wav", pinyon:"font/ttf"};
   await Promise.all(Object.entries(media).map(async ([key,type]) => {
     const filename = type === "image/png" ? "theme-art/elysia-v5-" + key + ".png" :
@@ -353,11 +355,13 @@ async function loadPayload(themeDir) {
     fs.readFile(path.join(root, "assets", "pet-composition-bridge.js"), "utf8"),
     fs.readFile(path.join(root, "assets", "elysia-companion.js"), "utf8"),
     fs.readFile(path.join(root, "assets", "elysia-desk.js"), "utf8"),
+    fs.readFile(path.join(root, "assets", "elysia-usage.js"), "utf8"),
+    fs.readFile(path.join(root, "assets", "album", "rhythm.js"), "utf8"),
   ]).then(resources => {
     validatePetOverlayBridgeSource(resources[2]);
     return resources;
   });
-  const [[css, template, bridgeTemplate, compositionTemplate, companion, desk], loaded] =
+  const [[css, template, bridgeTemplate, compositionTemplate, companion, desk, usage, rhythm], loaded] =
     await Promise.all([program, loadTheme(themeDir)]);
   const { imagePath, videoPath, theme } = loaded;
   const artPack = theme.id === "firefly-maid-garden"
@@ -426,26 +430,20 @@ async function loadPayload(themeDir) {
     JSON.stringify(extractPetCompositionCss(css)),
   ).replace("__DREAM_PET_ELYSIA_V3__", JSON.stringify(theme.id === "elysia-origin"));
   const pack = await elysiaPack(theme);
-  const payload = template
-    .replace("/* ELYSIA_MODULES */", () => pack ? companion + "\n" + desk : "")
-    .replace("__ELY_PACK_JSON__", () => JSON.stringify(pack))
-    .replace("__DREAM_SKIN_CSS_JSON__", JSON.stringify(css))
-    .replace("__DREAM_SKIN_ART_JSON__", JSON.stringify(artDataUrl))
-    .replace("__DREAM_SKIN_VIDEO_JSON__", JSON.stringify(videoDataUrl))
-    .replace("__ELYSIA_CHIBI_JSON__", JSON.stringify(elysiaChibiDataUrl))
-    .replace("__ELYSIA_CURSOR_JSON__", JSON.stringify(elysiaCursorDataUrl))
-    .replace("__ELYSIA_SHELL_PIXEL_JSON__", JSON.stringify(elysiaShellPixelDataUrl))
-    .replace("__ELYSIA_WORK_ROOT_JSON__", JSON.stringify(elysiaWorkRootDataUrl))
-    .replace("__ELYSIA_WORK_CREATE_JSON__", JSON.stringify(elysiaWorkCreateDataUrl))
-    .replace("__ELYSIA_WORK_RESEARCH_JSON__", JSON.stringify(elysiaWorkResearchDataUrl))
-    .replace("__ELYSIA_WORK_AUTOMATION_JSON__", JSON.stringify(elysiaWorkAutomationDataUrl))
-    .replace("__ELYSIA_CODEX_CAPABILITIES_JSON__", JSON.stringify(elysiaCodexCapabilitiesDataUrl))
-    .replace("__DREAM_SKIN_VERSION_JSON__", JSON.stringify(SKIN_VERSION))
-    .replace("__DREAM_SKIN_THEME_JSON__", () => JSON.stringify(theme));
+  // Evaluated functions keep their source as long as renderer callbacks
+  // live. Keep pictures, sounds and CSS out of that source entirely.
+  const source = template
+    .replace("/* ELYSIA_MODULES */", () => pack ? [rhythm,companion,usage,desk].join("\n") : "")
+    .replace("__DREAM_SKIN_VERSION_JSON__", JSON.stringify(SKIN_VERSION));
+  const values = [
+    css, artDataUrl, videoDataUrl, elysiaChibiDataUrl, elysiaCursorDataUrl, elysiaShellPixelDataUrl,
+    elysiaWorkRootDataUrl, elysiaWorkCreateDataUrl, elysiaWorkResearchDataUrl, elysiaWorkAutomationDataUrl,
+    elysiaCodexCapabilitiesDataUrl, theme, pack
+  ];
   return {
     imageBytes: art.length,
     videoBytes: video?.length || 0,
-    payload,
+    payload: {source, values},
     bridgePayload,
     compositionPayload,
     theme,
@@ -453,7 +451,7 @@ async function loadPayload(themeDir) {
 }
 
 async function applyToSession(session, payload) {
-  return session.evaluate(payload);
+  return typeof payload === "string" ? session.evaluate(payload) : session.evaluate(payload.source, payload.values);
 }
 
 async function removeFromSession(session) {
@@ -2059,18 +2057,23 @@ export async function runWorkshop(openBrowser) {
   const commands = watch(stateRoot, (_, name) => {
     if (!name || name === path.basename(requestFile)) wake();
   });
+  const petal = new PetalHub();
   let options = null, lastStudioOpen = 0;
   const install = async (session, role) => {
-    if (role === "main" && loaded.theme.id === "elysia-origin") await bindOptions(session, wake);
+    if (role === "main" && loaded.theme.id === "elysia-origin") {
+      await bindOptions(session, wake);
+      await petal.bind(session);
+    } else petal.drop(session);
     const payload = role === "main" ? loaded.payload : role === "pet" ? loaded.bridgePayload : loaded.compositionPayload;
     await applyToSession(session, payload);
     if (role === "main") {
       await applyPan(session);
-      if (options) await session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.desk?.receive(" + JSON.stringify(options) + ")");
+      if (options) await session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.desk?.receive?.(" + JSON.stringify(options) + ")");
     }
   };
   const remove = async ({session, role}) => {
     if (session.closed) return;
+    petal.drop(session);
     const result = await (role === "main" ? removeFromSession(session)
       : role === "pet" ? removePetBridgeFromSession(session) : removePetCompositionFromSession(session));
     if (!result && !session.closed) throw new Error("Theme cleanup was incomplete");
@@ -2080,6 +2083,7 @@ export async function runWorkshop(openBrowser) {
     const ids = new Set(targets.map(target => target.id));
     for (const [id, entry] of sessions) {
       if (!ids.has(id) || entry.session.closed) {
+        petal.drop(entry.session);
         entry.session.close();
         sessions.delete(id);
       }
@@ -2097,7 +2101,7 @@ export async function runWorkshop(openBrowser) {
         sessions.set(target.id, {session, role});
         // Reloads may change a window's role. Discard the old attachment so
         // the next discovery pass probes the newly loaded document from scratch.
-        session.on("Page.loadEventFired", () => { session.close(); sessions.delete(target.id); wake(); });
+        session.on("Page.loadEventFired", () => { petal.drop(session); session.close(); sessions.delete(target.id); wake(); });
         if (role === "composition" && /^activity-slot-\d+$/.test(probe.compositionSurfaceId) && Date.now() - lastPetRecovery > 30000) {
           const overlay = [...sessions.values()].find(entry => entry.role === "pet");
           if (overlay) {
@@ -2106,6 +2110,7 @@ export async function runWorkshop(openBrowser) {
           }
         }
       } catch (error) {
+        petal.drop(session);
         session?.close();
         sessions.delete(target.id);
         if (!browser.closed) console.error("Theme target unavailable:", error.message);
@@ -2145,16 +2150,18 @@ export async function runWorkshop(openBrowser) {
               }
             } else if (typeof change === "string" && change.startsWith("art:")) {
               const key = change.slice(4);
-              const source = await readPortrait(key);
-              await session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.desk?.supply(" +
-                JSON.stringify(key) + "," + JSON.stringify(source) + ")");
+              const source = await readPortrait(key).catch(error => {
+                console.error("画稿读取失败", error.message);
+                return null;
+              });
+              await session.evaluate("(key,source) => window.__CODEX_DREAM_SKIN_STATE__?.desk?.supply(key,source)", [key, source]);
             } else if (change === "resume") {
               await install(session, role);
             } else if (change) {
               options = change;
               for (const item of sessions.values()) {
-                if (item.role !== "main" || item.session === session || item.session.closed) continue;
-                await item.session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.desk?.receive(" + JSON.stringify(change) + ")");
+                if (item.role !== "main" || item.session.closed) continue;
+                await item.session.evaluate("window.__CODEX_DREAM_SKIN_STATE__?.desk?.receive?.(" + JSON.stringify(change) + ")");
               }
             }
           } catch (err) {
@@ -2210,6 +2217,7 @@ export async function runWorkshop(openBrowser) {
       await waitForChange(state.session === "starting" || (state.session === "active" && !hasMain) ? 450 : 30000);
     }
   } finally {
+    petal.close();
     commands.close();
     watcher.close();
     browser?.close();
@@ -2225,7 +2233,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (command === "--check-payload" && (!value || value === "--theme-dir") && !extra.length) {
     const loaded = await loadPayload(dir ?? themeDir);
     console.log(JSON.stringify({pass: true, version: SKIN_VERSION, themeId: loaded.theme.id,
-      imageBytes: loaded.imageBytes, payloadBytes: Buffer.byteLength(loaded.payload)}));
+      imageBytes: loaded.imageBytes, payloadBytes: Buffer.byteLength(loaded.payload.source) +
+        Buffer.byteLength(JSON.stringify(loaded.payload.values))}));
   } else if (command === "--pipe-owner" && value && !dir) {
     if (process.execArgv.length !== 1 || process.execArgv[0] !== "--disable-sigusr1" || process.env.NODE_OPTIONS) {
       throw new Error("Pipe owner requires the isolated Node launch configuration");

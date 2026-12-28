@@ -60,18 +60,29 @@ struct ElysiaOptions: Codable, Equatable {
     var stamp = true
     var greetClip: String? = "auto"
     var finishClip: String? = "auto"
+    // Missing on 5.x and distinct from an explicit choice of the daily style.
+    var companionship: String?
+    var companionPaused: Bool? = false
+    static let companions = ["daily", "lively", "gentle"]
 
     static func read(from url: URL) throws -> Self {
         try decode(Data(contentsOf: url))
     }
 
     static func decode(_ data: Data) throws -> Self {
+        // 5.x can omit fields. An explicit null is invalid in the engine
+        // and must stop the launcher here as well, before any save.
+        let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let optional = ["homePic", "dotPic", "greetClip", "finishClip", "companionship", "companionPaused"]
+        guard !optional.contains(where: { fields?[$0] is NSNull }) else { throw CocoaError(.fileReadCorruptFile) }
         var value = try JSONDecoder().decode(Self.self, from: data)
         value.homePic = value.homePic ?? "auto"
         value.dotPic = value.dotPic ?? "auto"
         value.greetClip = value.greetClip ?? "auto"
         value.finishClip = value.finishClip ?? "auto"
-        guard ["wine", "blush"].contains(value.day),
+        value.companionPaused = value.companionPaused ?? false
+        guard (value.companionship.map(companions.contains) ?? true),
+              ["wine", "blush"].contains(value.day),
               ["auto", "day", "night"].contains(value.mode),
               AlbumPreferences.pictures.contains(value.pic),
               [value.homePic, value.dotPic].allSatisfy({ $0 == "auto" || AlbumPreferences.pictures.contains($0 ?? "") }),
@@ -106,6 +117,8 @@ struct ElysiaOptions: Codable, Equatable {
         merge(\.stamp, in: &self)
         merge(\.greetClip, in: &self)
         merge(\.finishClip, in: &self)
+        merge(\.companionship, in: &self)
+        merge(\.companionPaused, in: &self)
     }
 }
 
@@ -118,7 +131,7 @@ enum StudioEntry {
         }
         do {
             try ThemeModel().prepareElysiaV5()
-            print("已准备花笺 5.2 的本地配置与素材。")
+            print("已准备花笺 6.0 的本地配置与素材。")
         } catch {
             FileHandle.standardError.write(Data("无法准备主题：\(error.localizedDescription)\n".utf8))
             exit(EXIT_FAILURE)
@@ -162,6 +175,9 @@ final class ThemeModel: ObservableObject {
     @Published var showAdvanced = false
     private var opened = false
     private var requestedLaunch = false
+    @Published private(set) var needsInvitation = false
+    private var lastLaunch: TimeInterval?
+    private let firstStyle: String?
     private var loadError: String?
     private var albumURL: URL { supportURL.appendingPathComponent("album.json") }
     private var lastOptions = ElysiaOptions()
@@ -175,6 +191,8 @@ final class ThemeModel: ObservableObject {
     private var previewPositions: [KeyPath<VoiceProfile, [String]>: Int] = [:]
     private var sample: (player: AVAudioPlayer, gain: Float)?
     private var cue: AVAudioPlayer?
+    private var pageCue: AVAudioPlayer?
+    private var lastAudition: String?
     var isElysia: Bool { selectedPresetID == "elysia-origin" }
     @Published var opacity = 0.88
     @Published var brightness = 0.98
@@ -210,8 +228,10 @@ final class ThemeModel: ObservableObject {
         Bundle.main.resourceURL!.appendingPathComponent("Engine", isDirectory: true)
     }
     init(supportURL: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/ElysiaAtelier", isDirectory: true)) {
+        .appendingPathComponent("Library/Application Support/ElysiaAtelier", isDirectory: true),
+         firstStyle: String? = Bundle.main.object(forInfoDictionaryKey: "AtelierInitialCompanion") as? String) {
         self.supportURL = supportURL
+        self.firstStyle = firstStyle == "lively" ? firstStyle : nil
         if VoicePack.available(in: supportURL, legacy: false) {
             studioCaptions = loadVoiceProfile()?.studioCaptions
         }
@@ -236,6 +256,10 @@ final class ThemeModel: ObservableObject {
         if reduceMotion { options.motion = 0 }
         lastOptions = options
         refreshOptions()
+        if options.companionship == nil {
+            needsInvitation = self.firstStyle == nil && loadError == nil
+            options.companionship = self.firstStyle ?? "daily"
+        }
         prepareSelectedPresetDeployment()
         showEngineMigrationIfNeeded()
         if let loadError { status = loadError }
@@ -251,25 +275,81 @@ final class ThemeModel: ObservableObject {
         if album.muted { stopSound() }
     }
 
+    func toggleStudioMute() {
+        var prefs = album
+        prefs.muted.toggle()
+        do {
+            try saveAlbum(prefs)
+            status = prefs.muted ? "工坊已静音，Codex 的声音设置不变。" : "工坊已解除静音。"
+        } catch {
+            status = "无法保存工坊静音设置。\(error.localizedDescription)"
+        }
+    }
+
     private var hasClient: Bool {
         !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").isEmpty
     }
 
     func requestSavedLaunch() {
-        if opened { launchSavedTheme() }
-        else { requestedLaunch = true }
+        guard !isBusy else { return }
+        requestedLaunch = true
+        resolveOpening()
     }
 
     func albumOpened() {
         guard !opened else { return }
         opened = true
-        guard loadError == nil else { return }
-        // Opening the workshop from an existing session is for editing.
-        let explicit = requestedLaunch
-        requestedLaunch = false
-        if explicit || (album.autoLaunch && !hasClient) {
-            launchSavedTheme()
+        requestedLaunch = requestedLaunch || (album.autoLaunch && !hasClient)
+        resolveOpening()
+    }
+
+    private func resolveOpening() {
+        guard opened, requestedLaunch, !isBusy else { return }
+        if let loadError { status = loadError; requestedLaunch = false; return }
+        if isElysia && needsInvitation {
+            showAdvanced = false
+            NSApp?.activate()
+            return
         }
+        requestedLaunch = false
+        launchSavedTheme()
+    }
+
+    func chooseCompanion(_ selection: String) throws {
+        guard needsInvitation, isElysia, !isBusy, loadError == nil else { return }
+        let choice = selection == "skip" ? "daily" : selection
+        guard ElysiaOptions.companions.contains(choice) else { throw CocoaError(.fileReadCorruptFile) }
+        stopSound()
+        if requestedLaunch && hasClient && !currentEngine {
+            // A cancelled cross-version restart must leave the old file untouched.
+            isBusy = true
+            confirmRestart(onSuccess: activateClient) {
+                try self.saveChoice(choice)
+                self.requestedLaunch = false
+                try self.prepareLaunch()
+            }
+            return
+        }
+        try saveChoice(choice)
+        resolveOpening()
+    }
+
+    private func saveChoice(_ choice: String) throws {
+        try syncOptions()
+        var saved = lastOptions
+        saved.companionship = choice
+        try saveOptions(saved)
+        options.companionship = choice
+        needsInvitation = false
+        status = "陪伴风格已记住，随时可以从水晶花徽切换。"
+    }
+
+    private func saveOptions(_ value: ElysiaOptions) throws {
+        try fm.createDirectory(at: supportURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(value).write(to: optionsURL, options: .atomic)
+        lastOptions = value
     }
 
     private func syncOptions() throws {
@@ -277,6 +357,7 @@ final class ThemeModel: ObservableObject {
         let fresh = try ElysiaOptions.read(from: optionsURL)
         guard fresh != lastOptions else { return }
         options.mergeChanges(from: fresh, since: lastOptions)
+        if fresh.companionship != nil { needsInvitation = false }
         lastOptions = fresh
     }
 
@@ -326,8 +407,25 @@ final class ThemeModel: ObservableObject {
         }
     }
 
-    func previewAutomaticVoice(greeting: Bool) {
+    // Keep the native sampler in step with ElyRhythm.dailyLine. A fixed
+    // recording, a brief line or a legacy pack retains its own selection.
+    var usesTimedGreeting: Bool {
+        studioCaptions != nil && options.companionship == "daily" && options.style == 0
+    }
+
+    func previewAutomaticVoice(greeting: Bool, hour: Int = Calendar.current.component(.hour, from: Date())) {
         guard let profile = loadVoiceProfile() else { return }
+        if greeting && usesTimedGreeting {
+            let id: String
+            switch hour {
+            case 6..<12: id = "morning"
+            case 12..<18: id = "day"
+            case 18..<20: id = "here"
+            default: id = "rest"
+            }
+            previewSound(VoicePack.filename(id))
+            return
+        }
         let list: KeyPath<VoiceProfile, [String]>
         if options.style == 1 { list = greeting ? \.briefGreeting : \.briefFinish }
         else { list = greeting ? \.greeting : \.finish }
@@ -340,8 +438,11 @@ final class ThemeModel: ObservableObject {
 
     @discardableResult
     func previewSound(_ filename: String) -> Bool {
+        guard !album.muted else { stopSound(); status = "工坊已静音，先解除静音再试听。"; return false }
         let isVoice = VoicePack.files.contains(filename)
-        stopSound()
+        let isPage = ["page.wav","pageLive.wav","pageSoft.wav"].contains(filename)
+        guard options.volume > 0 else { stopSound(); status = "音量为零，调高后再试听。"; return false }
+        if isPage { pageCue?.stop() } else { stopSound() }
         do {
             let base = isVoice ? voiceURL : engineURL.appendingPathComponent("assets/elysia-v5")
             let legacy = isVoice && studioCaptions == nil
@@ -352,12 +453,15 @@ final class ThemeModel: ObservableObject {
                 gain = value
             }
             let player = try AVAudioPlayer(contentsOf: url)
+            if isPage && sample?.player.isPlaying == true { gain = 0.42 }
             player.volume = Float(options.volume) * gain
             guard player.play() else {
                 status = "无法播放 \(filename)，请检查音频输出。"
                 return false
             }
-            if isVoice { sample = (player, gain) } else { cue = player }
+            if isVoice { sample = (player, gain) }
+            else if isPage { pageCue = player }
+            else { cue = player }
             return true
         } catch {
             status = "无法试听 \(filename)：\(error.localizedDescription)"
@@ -368,8 +472,37 @@ final class ThemeModel: ObservableObject {
     func setPreviewVolume() {
         if let sample { sample.player.volume = Float(options.volume) * sample.gain }
         cue?.volume = Float(options.volume)
+        pageCue?.volume = Float(options.volume) * (sample?.player.isPlaying == true ? 0.42 : 1)
     }
-    func stopSound() {
+    // Only native preview buttons toggle. The album plays page cues
+    // alongside a greeting and owns its own stop/replay state.
+    func audition(_ id: String, _ play: () -> Void) {
+        let same = lastAudition == id && (sample?.player.isPlaying == true ||
+                                        cue?.isPlaying == true || pageCue?.isPlaying == true)
+        stopSound()
+        guard !same else { return }
+        play()
+        lastAudition = id
+    }
+
+    func auditionEffect(_ file: String) {
+        audition(file) { previewSound(file) }
+    }
+
+    func stopSound(fade: Bool = false) {
+        lastAudition = nil
+        pageCue?.stop()
+        pageCue = nil
+        if fade {
+            let active = [sample?.player, cue].compactMap { $0 }
+            for player in active { player.setVolume(0, fadeDuration: 0.14) }
+            sample = nil
+            cue = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                for player in active { player.stop() }
+            }
+            return
+        }
         sample?.player.stop()
         sample = nil
         cue?.stop()
@@ -525,35 +658,55 @@ final class ThemeModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([presetURL])
     }
 
-    func launchSavedTheme() {
-        guard !isBusy else { return }
-        do {
-            if let loadError { status = loadError; return }
-            // Keep unapplied edits in the studio. Warm launches read the committed snapshot.
-            if isElysia { try syncOptions() }
-            if album.byTime && isElysia && !hasClient {
-                options.pic = AlbumPreferences.picture(at: Date())
-                try writeTheme()
-            } else if !fm.fileExists(atPath: themeURL.appendingPathComponent("theme.json").path) {
-                try writeTheme()
-            }
-        } catch {
-            status = "无法准备主题。\(error.localizedDescription)"
-            NSApp.activate()
-            return
+    private func activateClient() {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").first?.activate()
+    }
+
+    private func prepareLaunch() throws {
+        if isElysia {
+            try syncOptions()
+            if lastOptions.companionship == nil, let firstStyle { try saveChoice(firstStyle) }
         }
-        run(script: "start-private-theme.sh", arguments: ["--prompt-restart"], running: "正在打开花笺 Codex…") {
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").first?.activate()
+        if album.byTime && isElysia && !hasClient {
+            options.pic = AlbumPreferences.picture(at: Date())
+            try writeTheme()
+        } else if !fm.fileExists(atPath: themeURL.appendingPathComponent("theme.json").path) {
+            try writeTheme()
         }
     }
 
+    private func launchSavedTheme() {
+        guard !isBusy else { return }
+        // SwiftUI can deliver the launch URL just after the opening animation.
+        let now = ProcessInfo.processInfo.systemUptime
+        if let lastLaunch, now - lastLaunch < 2 { return }
+        lastLaunch = now
+        if hasClient && !currentEngine {
+            isBusy = true
+            confirmRestart(onSuccess: activateClient, prepare: prepareLaunch)
+            return
+        }
+        do { try prepareLaunch() }
+        catch {
+            lastLaunch = nil
+            status = "无法准备主题。\(error.localizedDescription)"
+            NSApp?.activate()
+            return
+        }
+        run(script: "start-private-theme.sh", arguments: ["--prompt-restart"],
+            running: "正在打开花笺 Codex…", onSuccess: activateClient)
+    }
+
     func prepareElysiaV5() throws {
+        if let loadError { throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: loadError]) }
         if !isElysia { selectPreset(Self.builtInPresets[0]) }
         try writeTheme()
     }
 
     func applyTheme() {
         guard !isBusy else { return }
+        if let loadError { status = loadError; return }
+        if isElysia && needsInvitation { showAdvanced = false; return }
         stopSound()
         let completed: @MainActor () -> Void = {
             if self.selectedPresetID == "elysia-origin", self.easterEggs {
@@ -564,7 +717,7 @@ final class ThemeModel: ObservableObject {
         // intact until the owner of the live window agrees to switch versions.
         if hasClient && !currentEngine {
             isBusy = true
-            confirmRestart(onSuccess: completed, saveDraft: true)
+            confirmRestart(onSuccess: completed, prepare: writeTheme)
             return
         }
         do {
@@ -720,10 +873,9 @@ final class ThemeModel: ObservableObject {
         try JSONEncoder().encode(Int(taskPortraitPan)).write(
             to: themeURL.appendingPathComponent("task-portrait.json"), options: .atomic)
         if isElysia {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(options).write(to: optionsURL, options: .atomic)
-            lastOptions = options
+            var saved = options
+            if needsInvitation { saved.companionship = nil }
+            try saveOptions(saved)
         }
         var theme: [String: Any] = [
             "schemaVersion": 1,
@@ -775,7 +927,7 @@ final class ThemeModel: ObservableObject {
         try preferenceData.write(to: supportURL.appendingPathComponent("preferences.json"), options: .atomic)
     }
 
-    private func confirmRestart(onSuccess: (@MainActor () -> Void)?, saveDraft: Bool = false) {
+    private func confirmRestart(onSuccess: (@MainActor () -> Void)?, prepare: (@MainActor () throws -> Void)? = nil) {
         let alert = NSAlert()
         alert.messageText = "重启 Codex 并应用主题？"
         alert.informativeText = "请先保存工作。重启后，文件访问等权限由官方客户端申请。"
@@ -792,11 +944,13 @@ final class ThemeModel: ObservableObject {
         alert.beginSheetModal(for: window) { response in
             self.isBusy = false
             guard response == .alertSecondButtonReturn else {
-                self.status = "已取消重启"
+                self.lastLaunch = nil
+                self.requestedLaunch = false
+                self.status = "已取消重启，正在使用的设置已保留。"
                 return
             }
-            if saveDraft {
-                do { try self.writeTheme() }
+            if let prepare {
+                do { try prepare() }
                 catch {
                     self.status = "未重启，无法保存主题。\(error.localizedDescription)"
                     return
@@ -959,7 +1113,7 @@ struct ContentView: View {
 
     private var appVersionLabel: String {
         let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "5.2"
+        let version = info["CFBundleShortVersionString"] as? String ?? "6.0"
         let build = info["CFBundleVersion"] as? String ?? "?"
         return "v\(version) · \(build)"
     }
@@ -1320,9 +1474,9 @@ struct ContentView: View {
 
     private var motionControls: some View {
         let message = [
-            "保留画稿和静态版式，花瓣、旋转和入场动作都会停下。",
-            "偶尔几片花瓣。输入时停下，保存书签时落下一枚印记。",
-            "问候与完成时，花瓣散开，火漆印轻轻落在信纸上。",
+            "保留画稿，花徽静静回应。声音仍按你的设置播放。",
+            "翻页时落下几片花瓣，收藏时留下一枚印记。",
+            "翻页时花瓣更丰盈。选「活泼亲密」，还会亮起水晶书签。",
             "收起人物、花瓣和自动声音，给文字留一整页。"
         ]
         return VStack(alignment: .leading, spacing: 17) {
@@ -1336,7 +1490,7 @@ struct ContentView: View {
                 setting("完成时送花", icon: "camera.macro", enabled: $model.options.reward)
                 setting("收藏时落印", icon: "bookmark", enabled: $model.options.stamp)
             }.disabled(still)
-            note("输入文字、离开窗口或进入专注阅读时，落瓣都会停止。")
+            note("动笔时，问候跟随陪伴风格。读长文时花瓣暂歇，声音设置不变。")
             HStack(spacing: 8) {
                 smallButton("看开场", icon: "sunrise") { preview(1) }
                 smallButton("看完成", icon: "checkmark") { preview(2) }
@@ -1387,9 +1541,16 @@ struct ContentView: View {
 
     private var soundControls: some View {
         VStack(alignment: .leading, spacing: 14) {
+            setting("主动陪伴", icon: "sparkles", detail: "暂停后，待答与完成提醒仍按原设置工作。",
+                    enabled: Binding(get: { model.options.companionPaused != true },
+                                     set: { model.options.companionPaused = !$0 }))
+            options(["朝夕相伴","活泼亲密","温柔守候"], selection: Binding(
+                get: { ElysiaOptions.companions.firstIndex(of: model.options.companionship ?? "daily") ?? 0 },
+                set: { model.stopSound(); model.options.companionship = ElysiaOptions.companions[$0] }))
+            line
             setting("自动语音", icon: "waveform", detail: model.options.motion == 3
                     ? "沉浸期间暂停自动播放，仍可手动试听。"
-                    : "开始输入或进入专注时，立即停声。", enabled: $model.options.voice)
+                    : "打字时按所选风格回应。进入专注后暂停自动声音。", enabled: $model.options.voice)
             options(["中文原声", "只听语气词"], selection: $model.options.style)
             if model.hasVoicePack {
                 voiceSample(greeting: true)
@@ -1408,13 +1569,26 @@ struct ContentView: View {
                 }
             }
             line
-            setting("提示音与纸声", icon: "music.note", enabled: $model.options.effects)
+            setting("月露 · 水晶音效", icon: "music.note", enabled: $model.options.effects)
+            note("任务等你审批或回答时，待答铃在后台也会响。")
             HStack(spacing: 10) {
-                smallButton("问候", icon: "play.fill") { model.previewSound("hello.wav") }
-                smallButton("书签", icon: "play.fill") { model.previewSound("mark.wav") }
-                smallButton("完成", icon: "play.fill") { model.previewSound("done.wav") }
-                Spacer()
+                smallButton("切页", icon: "play.fill") {
+                    let file = ["lively":"pageLive.wav", "gentle":"pageSoft.wav"][model.options.companionship ?? ""] ?? "page.wav"
+                    model.auditionEffect(file)
+                }
+                smallButton("问候", icon: "play.fill") { model.auditionEffect("hello.wav") }
+                smallButton("书签", icon: "play.fill") { model.auditionEffect("mark.wav") }
+                smallButton("完成", icon: "play.fill") { model.auditionEffect("done.wav") }
+                smallButton("待答", icon: "play.fill") { model.auditionEffect("attention.wav") }
+            }
+            HStack {
                 Button("停止试听") { model.stopSound() }.buttonStyle(.plain).foregroundStyle(paper.tone)
+                Spacer()
+                Button { model.toggleStudioMute() } label: {
+                    Label(model.album.muted ? "解除工坊静音" : "工坊静音",
+                          systemImage: model.album.muted ? "speaker.slash.fill" : "speaker.wave.2")
+                }.buttonStyle(.plain).foregroundStyle(paper.tone)
+                    .help("工坊静音只影响试听，不改变 Codex 的声音。")
             }
             slider("音量", value: $model.options.volume)
         }
@@ -1425,7 +1599,7 @@ struct ContentView: View {
         let selected = (greeting ? model.options.greetClip : model.options.finishClip) ?? "auto"
         let chosen = selected != "auto" && (!short || ["short", "ok", "hi", "mhm", "giggle"].contains(selected))
         let label = greeting ? "问候" : "完成"
-        let caption = chosen ? "指定原声" : short ? "语气词轮播" : "原声轮播"
+        let caption = chosen ? "指定原声" : short ? "语气词轮播" : (greeting && model.usesTimedGreeting) ? "随时段问候" : "原声轮播"
         return HStack(spacing: 12) {
             Toggle("\(label)时自动播放", isOn: greeting ? $model.options.greet : $model.options.finish)
                 .toggleStyle(.switch).controlSize(.small).labelsHidden()
@@ -1435,8 +1609,10 @@ struct ContentView: View {
             }
             Spacer()
             smallButton("试听", icon: "play.fill") {
-                if chosen { model.previewSound(VoicePack.filename(selected)) }
-                else { model.previewAutomaticVoice(greeting: greeting) }
+                model.audition(chosen ? selected : greeting ? "auto-greet" : "auto-finish") {
+                    if chosen { model.previewSound(VoicePack.filename(selected)) }
+                    else { model.previewAutomaticVoice(greeting: greeting) }
+                }
             }
                 .accessibilityLabel("试听\(label)")
         }
@@ -1527,7 +1703,7 @@ struct ContentView: View {
                 Button {
                     resetPreview()
                     select(.back)
-                    model.options = ElysiaOptions()
+                    model.options = ElysiaOptions(companionship: model.options.companionship, companionPaused: model.options.companionPaused)
                     model.moveTaskPortrait(to: 50)
                     model.readingPaper = 0.5
                     model.reduceTransparency = false

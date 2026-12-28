@@ -61,7 +61,7 @@ struct AtelierRoot: View {
 struct AlbumSnapshot: Encodable, Equatable {
     let options: ElysiaOptions
     let album: AlbumPreferences
-    let isElysia, dark, still, busy: Bool
+    let isElysia, dark, still, busy, needsInvitation: Bool
     let status: String
     let hasVoicePack, easterEggs: Bool
     let studioCaptions: [String: String]?
@@ -71,6 +71,7 @@ struct AlbumSnapshot: Encodable, Equatable {
         self.options = model.options
         self.album = model.album
         self.isElysia = model.isElysia
+        self.needsInvitation = model.isElysia && model.needsInvitation
         self.dark = dark
         self.still = still
         self.busy = model.isBusy
@@ -191,6 +192,7 @@ struct AlbumView: NSViewRepresentable {
                     render(web)
                 case "opened":
                     model.albumOpened()
+                case "chooseCompanion": try model.chooseCompanion(id)
                 case "options":
                     let updated = try ElysiaOptions.decode(merging(body["value"], into: model.options))
                     if model.options.effects && !updated.effects { model.stopSound() }
@@ -204,7 +206,7 @@ struct AlbumView: NSViewRepresentable {
                           VoicePack.ids.contains(id) || (VoicePack.effects.contains(id) && model.options.effects)
                     else { return }
                     model.previewSound(VoicePack.filename(id))
-                case "stop": model.stopSound()
+                case "stop": model.stopSound(fade: body["fade"] as? Bool == true)
                 case "advanced":
                     model.stopSound()
                     model.showAdvanced = true
